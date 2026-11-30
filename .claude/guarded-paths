@@ -1,0 +1,4 @@
+# Paths an agent should essentially never hand-edit. Read by the owner's
+# path-guard hook; format and glob rules in edouard38000/hackathon-radar#61.
+ask src/agent/**  # schemas and prompts shipped in the binary (ADR 0006)
+ask tests/fixtures/**  # captured site HTML and agent fixtures
