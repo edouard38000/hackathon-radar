@@ -1,0 +1,53 @@
+# Pipeline board for a public repo. A public repo can't call review-loop's
+# private reusable workflow, so this job checks out review-loop at v7 with
+# PIPELINE_PROJECT_TOKEN (repo scope) and runs the same script,
+# scripts/pipeline-board.sh: issue opened -> Todo, PR opened -> In review,
+# draft PR -> In Progress. Done comes from the board's built-in workflows.
+#
+# Public repo, so only trusted events run it: issues opened by the owner, a
+# member or a collaborator, and pull requests from this repo's own branches
+# (fork pull requests get no secrets anyway). No code from the event is run.
+name: Pipeline board
+
+on:
+  issues:
+    types: [opened, reopened]
+  pull_request:
+    types: [opened, ready_for_review, reopened]
+
+permissions: {}
+
+jobs:
+  board:
+    if: >-
+      (github.event_name == 'issues' &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    env:
+      HAS_TOKEN: ${{ secrets.PIPELINE_PROJECT_TOKEN != '' }}
+    steps:
+      - name: Check out review-loop v7
+        if: env.HAS_TOKEN == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: edouard38000/review-loop
+          ref: v7
+          token: ${{ secrets.PIPELINE_PROJECT_TOKEN }}
+          path: review-loop
+          persist-credentials: false
+      - name: Update the Pipeline board
+        if: env.HAS_TOKEN == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_PATH: ${{ github.event_path }}
+          GH_TOKEN: ${{ secrets.PIPELINE_PROJECT_TOKEN }}
+          PROJECT_OWNER: edouard38000
+          PROJECT_NUMBER: "1"
+        run: bash review-loop/scripts/pipeline-board.sh
+      - name: No token
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::notice title=Pipeline board::PIPELINE_PROJECT_TOKEN is not set here; the board was not updated"
