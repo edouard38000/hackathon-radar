@@ -460,6 +460,14 @@ fn exported_rows_read_back_through_row_parse(input: RowInput) -> TestResult {
     row_round_trip(input, |_| false, |_| false)
 }
 
+/// [`exported_rows_read_back_through_row_parse`] with bug #65's cells skipped, so that what fails
+/// is bug #68 alone.
+#[ignore = "bug #68"]
+#[ephyra::test(config = props(300), gen = row_inputs())]
+fn exported_notes_read_back(input: RowInput) -> TestResult {
+    row_round_trip(input, apostrophe_then_formula, |_| false)
+}
+
 /// [`exported_rows_read_back_through_row_parse`], but not comparing a whole cell (name,
 /// eligibility, link) that starts with `'` and a formula character (bug #65), nor the Notes of
 /// a Doesn't Fit reason that bug #68 misreads.
@@ -469,12 +477,12 @@ fn exported_rows_read_back_but_known_bugs(input: RowInput) -> TestResult {
 }
 
 /// A Doesn't Fit reason that bug #68 misreads: one with `;` or `🔔` (where `read_notes` cuts it),
-/// that starts with a dash or colon once trimmed (which it trims off), or that has the words of
-/// a mark (`Ended`, `fare checked`).
+/// or with the words of a mark (the word `Ended`, `fare checked`).
 fn misread_reason(why: &str) -> bool {
     why.contains([';', '🔔'])
-        || why.trim().starts_with(['-', '–', '—', ':'])
-        || why.contains("Ended")
+        || why
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == "Ended")
         || why.to_lowercase().contains("fare checked")
 }
 
@@ -681,8 +689,9 @@ fn fare_round_trip(fare: StoredFare) -> TestResult {
 }
 
 /// `parse_fare` of an exported Fare gives the same amount, Home airport and verified mark, for
-/// any price a Fare holds but `u32::MAX`, which `parse_amount` documents it refuses (its range
-/// stops below `u32::MAX`, so a rounded amount always fits).
+/// any price a Fare holds but `u32::MAX`: `parse_amount` reads amounts below `u32::MAX` only
+/// (its range stops there, so a rounded amount always fits), and a Fare of 4,294,967,295 isn't
+/// one a flight costs.
 #[ignore = "bug #66"]
 #[ephyra::test(config = props(300), gen = stored_fares(gens::int(1u32..=u32::MAX - 1).boxed()))]
 fn exported_fares_read_back(fare: StoredFare) -> TestResult {
@@ -699,9 +708,11 @@ fn exported_fares_under_a_million_read_back(fare: StoredFare) -> TestResult {
 // ---------------------------------------------------------------- 5. matching
 
 /// The Duplicate listing rules don't depend on the order of the two listings.
-#[ephyra::test(config = props(1000), gen = (listings::found(), listings::found()))]
-fn compare_is_symmetric(pair: (Found, Found)) -> TestResult {
-    let (a, b) = (pair.0.candidate(), pair.1.candidate());
+#[ephyra::test(config = props(1000), gen = (listings::found(), listings::found(), gens::bool()))]
+fn compare_is_symmetric(pair: (Found, Found, bool)) -> TestResult {
+    let (a, b, same_venue) = pair;
+    let b = if same_venue { b.at_venue_of(&a) } else { b };
+    let (a, b) = (a.candidate(), b.candidate());
     let (ab, ba) = (compare(&a, &b), compare(&b, &a));
     label(format!("{ab:?}").split('(').next().unwrap_or("").to_owned());
     TestResult::check(ab == ba, format!("{ab:?} one way, {ba:?} the other"))

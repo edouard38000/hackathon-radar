@@ -221,20 +221,14 @@ pub const NAMES: &[&str] = &[
     "Since AI Hackathon 2026",
     "Since AI 2026",
     "Hack Brussels",
-    "Brussels Hack",
     "Climate Jam",
-    "Climate Jams",
-    "GenAI Buildathon",
-    "Junction",
+    // Unclear pairs: alike enough (0.5 to 0.8) for the Agent to decide.
+    "Green Code",
+    "Green Coding",
+    "Open Data Week",
+    "Open Source Week",
 ];
-const CITIES: &[Option<&str>] = &[
-    None,
-    Some("Brussels"),
-    Some("Bruxelles"),
-    Some("Paris"),
-    Some("Ghent"),
-    Some("Helsinki"),
-];
+const CITIES: &[Option<&str>] = &[None, Some("Brussels"), Some("Bruxelles"), Some("Paris")];
 const COUNTRIES: &[Option<&str>] = &[None, Some("Belgium"), Some("France"), Some("Finland")];
 const LINKS: &[Option<&str>] = &[
     None,
@@ -274,7 +268,7 @@ pub fn found() -> BoxGen<Found> {
         gens::pick_from(SOURCES.to_vec()),
         gens::pick_from(KEYS.to_vec()),
         gens::pick_from(NAMES.to_vec()),
-        (gens::int(20u64..=24), gens::int(0u64..=2)),
+        (gens::int(20u64..=21), gens::int(0u64..=2)),
         gens::pick_from(CITIES.to_vec()),
         gens::pick_from(COUNTRIES.to_vec()),
         gens::pick_from(LINKS.to_vec()),
@@ -324,6 +318,17 @@ impl Found {
             location: None,
             country: self.country.map(Into::into),
             link: self.link.map(Into::into),
+        }
+    }
+}
+
+impl Found {
+    /// The listing moved to `other`'s start day and city, so the name rules decide.
+    pub fn at_venue_of(&self, other: &Found) -> Found {
+        Found {
+            days: (other.days.0, self.days.1),
+            city: other.city,
+            ..self.clone()
         }
     }
 }
