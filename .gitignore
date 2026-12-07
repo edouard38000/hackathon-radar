@@ -1,2 +1,5 @@
 /target
 node_modules/
+# Ephyra's working files; the counterexamples it saves in regressions/ are tracked (#64).
+/.ephyra/*
+!/.ephyra/regressions/

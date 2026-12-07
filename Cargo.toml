@@ -44,3 +44,5 @@ security-framework = "3.7"
 [dev-dependencies]
 # Parses the setup skill's YAML frontmatter in tests/setup_skill.rs.
 serde_norway = "0.9"
+# Property tests (tests/props.rs, #64), pinned exactly while Ephyra is pre-release.
+ephyra = "=0.0.1"
