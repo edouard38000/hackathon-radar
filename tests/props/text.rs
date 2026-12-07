@@ -51,6 +51,9 @@ pub const TOKENS: &[&str] = &[
     "https://x.test/a?b=1&c=2",
     "=HYPERLINK(\"x\")",
     "'=1+1",
+    "Ended",
+    "🔔 notified 2026-11-02",
+    "fare checked via Google Flights",
 ];
 
 /// A value made of [`TOKENS`]. It shrinks by dropping tokens and by trading a token for an

@@ -30,6 +30,7 @@ use std::path::Path;
 
 use chrono::{Days, TimeZone, Utc};
 use ephyra::prelude::*;
+use hackathon_radar::agent::TravelFunded;
 use hackathon_radar::candidate::Candidate;
 use hackathon_radar::export::ics::{calendar, escape, fold};
 use hackathon_radar::export::sheet::{row, sheet};
@@ -42,7 +43,8 @@ use hackathon_radar::matching::merge;
 use hackathon_radar::profile::Profile;
 use hackathon_radar::report::Listed;
 use hackathon_radar::sheet_layout::{
-    Column, FareCell, GettingThere, Layout, duration, parse_fare, read_csv,
+    Column, FareCell, GettingThere, Layout, NoteMarks, Row, RowError, TravelCovered, duration,
+    parse_fare, read_csv,
 };
 use hackathon_radar::store::{ListingKey, Store, key_of};
 use hackathon_radar::travel::{Trip, TripKind};
@@ -360,8 +362,11 @@ fn calendar_events_read_back(listings: Vec<Listing>) -> TestResult {
                 event.end_date()
             ));
         }
-        if !uids.insert(event.text("UID")) {
-            return TestResult::fail(format!("UID {:?} twice", event.text("UID")));
+        let Some(uid) = event.text("UID") else {
+            return TestResult::fail("an event without a UID");
+        };
+        if !uids.insert(uid.clone()) {
+            return TestResult::fail(format!("UID {uid:?} twice"));
         }
     }
     TestResult::Pass
@@ -400,6 +405,162 @@ fn sheet_cells_read_back(listings: Vec<Listing>) -> TestResult {
 #[ephyra::test(config = props(300), gen = gens::vec(listings::listing()).len(1..=3))]
 fn sheet_cells_read_back_but_an_apostrophe_formula(listings: Vec<Listing>) -> TestResult {
     cells_read_back(&listings, apostrophe_then_formula)
+}
+
+/// Countries as Sources store them, which `parse_country` reads.
+const COUNTRY_NAMES: &[Option<&str>] =
+    &[None, Some("Belgium"), Some("United Kingdom"), Some("Japan")];
+/// Trip labels as `travel.rs` writes them.
+const TRIP_LABELS: &[Option<&str>] = &[
+    None,
+    Some("local"),
+    Some("local, train ~30min"),
+    Some("train ~2h"),
+    Some("train ~1h30"),
+    Some("fly BRU→MUC"),
+    Some("no practical flight (train ~10h)"),
+    Some("no practical train or flight"),
+];
+/// Fare slots as `report.rs` and `fares.rs` write them.
+const FARE_SLOTS: &[Option<&str>] = &[
+    None,
+    Some("travel paid"),
+    Some("fare not looked up yet"),
+    Some("fare checked closer to the date"),
+    Some("~€185"),
+    Some("~€96 from CRL (unverified)"),
+];
+
+/// A listing, with a country, Trip label and Fare slot of the forms the engine writes.
+type RowInput = (
+    Listing,
+    Option<&'static str>,
+    Option<&'static str>,
+    Option<&'static str>,
+);
+
+fn row_inputs() -> BoxGen<RowInput> {
+    (
+        listings::listing(),
+        gens::pick_from(COUNTRY_NAMES.to_vec()),
+        gens::pick_from(TRIP_LABELS.to_vec()),
+        gens::pick_from(FARE_SLOTS.to_vec()),
+    )
+        .boxed()
+}
+
+/// An exported row reads back through `Row::parse`, column by column: its name, dates
+/// (Start, End, Apply by, First seen, Last checked), country, Application status, Travel covered
+/// (how and its detail), Getting there, fare, eligibility, link, Found on, and the Notes'
+/// marks (the Doesn't Fit reason as written, and no notified, Ended or checked-fare mark the
+/// export didn't write). A blank name is the one thing that doesn't read: `MissingName`.
+#[ignore = "bugs #65 and #68"]
+#[ephyra::test(config = props(300), gen = row_inputs())]
+fn exported_rows_read_back_through_row_parse(input: RowInput) -> TestResult {
+    row_round_trip(input, |_| false, |_| false)
+}
+
+/// [`exported_rows_read_back_through_row_parse`], but not comparing a whole cell (name,
+/// eligibility, link) that starts with `'` and a formula character (bug #65), nor the Notes of
+/// a Doesn't Fit reason that bug #68 misreads.
+#[ephyra::test(config = props(300), gen = row_inputs())]
+fn exported_rows_read_back_but_known_bugs(input: RowInput) -> TestResult {
+    row_round_trip(input, apostrophe_then_formula, misread_reason)
+}
+
+/// A Doesn't Fit reason that bug #68 misreads: one with `;` or `🔔` (where `read_notes` cuts it),
+/// that starts with a dash or colon once trimmed (which it trims off), or that has the words of
+/// a mark (`Ended`, `fare checked`).
+fn misread_reason(why: &str) -> bool {
+    why.contains([';', '🔔'])
+        || why.trim().starts_with(['-', '–', '—', ':'])
+        || why.contains("Ended")
+        || why.to_lowercase().contains("fare checked")
+}
+
+fn row_round_trip(
+    input: RowInput,
+    skip: fn(&str) -> bool,
+    skip_reason: fn(&str) -> bool,
+) -> TestResult {
+    let (listing, country, label, fare) = input;
+    let mut l = listing.listed(0);
+    l.hackathon.country = country.map(Into::into);
+    l.trip = label.map(|label| Trip {
+        kind: TripKind::Train,
+        train_minutes: None,
+        airport: None,
+        label: label.into(),
+    });
+    l.fare = fare.map(Into::into);
+    let (layout, records) = match read_back(std::slice::from_ref(&l)) {
+        Ok(read) => read,
+        Err(e) => return TestResult::fail(format!("the export didn't read back: {e}")),
+    };
+    let parsed = Row::parse(&records[0], &layout);
+    let Some(name) = trimmed(&l.hackathon.name) else {
+        return TestResult::check(
+            parsed == Err(RowError::MissingName),
+            format!("a blank name read as {parsed:?}"),
+        );
+    };
+    let row = match parsed {
+        Ok(row) => row,
+        // Bug #65 can strip a name such as `'\r` down to a blank one.
+        Err(RowError::MissingName) if skip(&l.hackathon.name) => return TestResult::Pass,
+        Err(e) => return TestResult::fail(format!("the row didn't read: {e}")),
+    };
+    let detail = match l.judgement.travel_funded {
+        TravelFunded::None => None,
+        _ => l.judgement.travel_detail.as_deref().and_then(trimmed),
+    };
+    let travel = match l.judgement.travel_funded {
+        TravelFunded::None => TravelCovered::No,
+        TravelFunded::Partial => TravelCovered::Partial(detail),
+        TravelFunded::Full => TravelCovered::Yes(detail),
+    };
+    let text_reads_back = |read: &Option<String>, written: &Option<String>| {
+        written.as_deref().is_some_and(skip) || *read == written.as_deref().and_then(trimmed)
+    };
+    let checks: Vec<(&str, bool)> = vec![
+        ("name", skip(&l.hackathon.name) || row.name == name),
+        ("start", row.start == l.hackathon.start),
+        ("end", row.end == l.hackathon.end),
+        ("apply by", row.apply_by == l.judgement.deadline),
+        ("first seen", row.first_seen == l.first_seen),
+        ("last checked", row.last_checked == l.last_seen),
+        ("country", row.country == country),
+        ("status", row.status == l.status),
+        ("travel covered", row.travel_covered == travel),
+        (
+            "getting there",
+            row.getting_there == label.and_then(GettingThere::parse),
+        ),
+        ("fare", row.fare == fare.and_then(parse_fare)),
+        (
+            "eligibility",
+            text_reads_back(&row.eligibility, &l.judgement.eligibility_restriction),
+        ),
+        ("link", text_reads_back(&row.link, &l.hackathon.link)),
+    ];
+    if let Some((what, _)) = checks.iter().find(|(_, ok)| !ok) {
+        return TestResult::fail(format!("{what} didn't read back: {row:?} from {l:?}"));
+    }
+    if l.not_fitting.as_deref().is_some_and(skip_reason) {
+        return TestResult::Pass;
+    }
+    let marks = row.marks();
+    let expected = NoteMarks {
+        ruled_out: l.not_fitting.as_deref().map(|why| why.trim().to_owned()),
+        ..NoteMarks::default()
+    };
+    TestResult::check(
+        marks == expected,
+        format!(
+            "Notes {:?} read as {marks:?}, expected {expected:?}",
+            row.notes
+        ),
+    )
 }
 
 // ---------------------------------------------------------------- 4. durations and fares
@@ -520,9 +681,10 @@ fn fare_round_trip(fare: StoredFare) -> TestResult {
 }
 
 /// `parse_fare` of an exported Fare gives the same amount, Home airport and verified mark, for
-/// any price a Fare holds.
+/// any price a Fare holds but `u32::MAX`, which `parse_amount` documents it refuses (its range
+/// stops below `u32::MAX`, so a rounded amount always fits).
 #[ignore = "bug #66"]
-#[ephyra::test(config = props(300), gen = stored_fares(gens::int(1u32..=u32::MAX).boxed()))]
+#[ephyra::test(config = props(300), gen = stored_fares(gens::int(1u32..=u32::MAX - 1).boxed()))]
 fn exported_fares_read_back(fare: StoredFare) -> TestResult {
     fare_round_trip(fare)
 }

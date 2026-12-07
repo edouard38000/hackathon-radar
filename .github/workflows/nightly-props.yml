@@ -27,3 +27,12 @@ jobs:
           EPHYRA_TESTS: "2000"
           EPHYRA_BUDGET_MS: "300000"
         run: cargo test --locked --test props
+      - name: keep the failing inputs
+        # The counterexamples a failing run saved, to commit under .ephyra/regressions/.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ephyra-regressions
+          path: .ephyra/regressions/
+          include-hidden-files: true
+          if-no-files-found: ignore
