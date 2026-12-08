@@ -13,7 +13,7 @@ use crate::candidate::Dates;
 use crate::fares::FareCheck;
 use crate::profile::Profile;
 use crate::report::{self, Listed};
-use crate::sheet_layout::{Column, DATE_FORMAT, headers};
+use crate::sheet_layout::{Column, DATE_FORMAT, headers, needs_apostrophe};
 
 /// The CSV and how many Hackathons it lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,11 +60,13 @@ pub fn row(listed: &Listed, profile: &Profile, today: NaiveDate) -> Vec<String> 
 }
 
 /// Keeps a cell that a spreadsheet would read as a formula (it starts with
-/// `=`, `+`, `-` or `@`) as text, with a leading apostrophe, which Sheets
+/// `=`, `+`, `-`, `@`, tab or CR) as text, with a leading apostrophe, which Sheets
 /// hides. Names and details come from listings on the web, so they are never
-/// run as formulas.
+/// run as formulas. A cell already starting with apostrophes before such a
+/// character gets one more, so that the import, which drops one, reads it as
+/// written ([`needs_apostrophe`]).
 fn as_text(cell: String) -> String {
-    if cell.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+    if needs_apostrophe(&cell) {
         format!("'{cell}")
     } else {
         cell
@@ -139,5 +141,20 @@ mod tests {
         assert_eq!(as_text("-1".into()), "'-1");
         assert_eq!(as_text("~€96".into()), "~€96");
         assert_eq!(as_text(String::new()), "");
+    }
+
+    /// #65: a cell that itself starts with `'` and a formula character keeps
+    /// its apostrophe through an export and an import.
+    #[test]
+    fn a_cell_starting_with_an_apostrophe_and_a_formula_reads_back() {
+        let layout =
+            crate::sheet_layout::Layout::from_header(&headers().map(str::to_owned)).unwrap();
+        let mut cells = vec![String::new(); Column::ALL.len()];
+        for text in ["'=1+1", "''@x", "'Tis", "'"] {
+            cells[Column::Hackathon.index()] = as_text(text.into());
+            assert_eq!(layout.cell(&cells, Column::Hackathon), Some(text));
+        }
+        assert_eq!(as_text("'=1+1".into()), "''=1+1");
+        assert_eq!(as_text("'Tis".into()), "'Tis");
     }
 }

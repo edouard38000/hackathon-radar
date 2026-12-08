@@ -206,7 +206,8 @@ fn written_cells(l: &Listed) -> Vec<(Column, Option<String>)> {
     ]
 }
 
-/// A cell an export writes as `'` and a formula character: the case of bug #65.
+/// A cell starting with `'` and a formula character, which bug #65 (fixed) read back without its
+/// apostrophe.
 fn apostrophe_then_formula(value: &str) -> bool {
     value
         .strip_prefix('\'')
@@ -394,17 +395,9 @@ fn parse_events_never_panics(feed: Feed) -> bool {
 
 /// Every cell an exported Sheet row writes from a listing's own text reads back through
 /// `read_csv` and `Layout::cell` as written (trimmed), and the CSV gives back each row exactly.
-#[ignore = "bug #65"]
 #[ephyra::test(config = props(300), gen = gens::vec(listings::listing()).len(1..=3))]
 fn sheet_cells_read_back(listings: Vec<Listing>) -> TestResult {
     cells_read_back(&listings, |_| false)
-}
-
-/// [`sheet_cells_read_back`] on every cell but those starting with `'` and a formula character,
-/// which bug #65 reads back without their apostrophe.
-#[ephyra::test(config = props(300), gen = gens::vec(listings::listing()).len(1..=3))]
-fn sheet_cells_read_back_but_an_apostrophe_formula(listings: Vec<Listing>) -> TestResult {
-    cells_read_back(&listings, apostrophe_then_formula)
 }
 
 /// Countries as Sources store them, which `parse_country` reads.
@@ -454,26 +447,25 @@ fn row_inputs() -> BoxGen<RowInput> {
 /// (how and its detail), Getting there, fare, eligibility, link, Found on, and the Notes'
 /// marks (the Doesn't Fit reason as written, and no notified, Ended or checked-fare mark the
 /// export didn't write). A blank name is the one thing that doesn't read: `MissingName`.
-#[ignore = "bugs #65 and #68"]
+#[ignore = "bug #68"]
 #[ephyra::test(config = props(300), gen = row_inputs())]
 fn exported_rows_read_back_through_row_parse(input: RowInput) -> TestResult {
     row_round_trip(input, |_| false, |_| false)
 }
 
-/// [`exported_rows_read_back_through_row_parse`] with bug #65's cells skipped, so that what fails
-/// is bug #68 alone.
+/// [`exported_rows_read_back_through_row_parse`] with the cells bug #65 broke (fixed) skipped,
+/// as it was written to show bug #68 alone.
 #[ignore = "bug #68"]
 #[ephyra::test(config = props(300), gen = row_inputs())]
 fn exported_notes_read_back(input: RowInput) -> TestResult {
     row_round_trip(input, apostrophe_then_formula, |_| false)
 }
 
-/// [`exported_rows_read_back_through_row_parse`], but not comparing a whole cell (name,
-/// eligibility, link) that starts with `'` and a formula character (bug #65), nor the Notes of
-/// a Doesn't Fit reason that bug #68 misreads.
+/// [`exported_rows_read_back_through_row_parse`], but not comparing the Notes of a Doesn't Fit
+/// reason that bug #68 misreads.
 #[ephyra::test(config = props(300), gen = row_inputs())]
 fn exported_rows_read_back_but_known_bugs(input: RowInput) -> TestResult {
-    row_round_trip(input, apostrophe_then_formula, misread_reason)
+    row_round_trip(input, |_| false, misread_reason)
 }
 
 /// A Doesn't Fit reason that bug #68 misreads: one with `;` or `🔔` (where `read_notes` cuts it),
@@ -514,7 +506,7 @@ fn row_round_trip(
     };
     let row = match parsed {
         Ok(row) => row,
-        // Bug #65 can strip a name such as `'\r` down to a blank one.
+        // Bug #65 (fixed) stripped a name such as `'\r` down to a blank one.
         Err(RowError::MissingName) if skip(&l.hackathon.name) => return TestResult::Pass,
         Err(e) => return TestResult::fail(format!("the row didn't read: {e}")),
     };

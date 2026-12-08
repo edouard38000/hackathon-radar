@@ -196,16 +196,28 @@ impl Layout {
     }
 
     /// One cell, trimmed, or `None` when empty. The apostrophe a spreadsheet
-    /// export puts before a cell starting with `=`, `+`, `-` or `@` (so it
-    /// isn't run as a formula) is dropped.
+    /// export puts before a cell (one starting with `=`, `+`, `-`, `@`, tab or
+    /// CR, so it isn't run as a formula, or with apostrophes before one: see
+    /// [`needs_apostrophe`]) is dropped.
     pub fn cell<'c>(&self, cells: &'c [String], column: Column) -> Option<&'c str> {
         let cell = cells.get(self.at[column.index()])?;
         let cell = match cell.strip_prefix('\'') {
-            Some(rest) if rest.starts_with(['=', '+', '-', '@', '\t', '\r']) => rest,
+            Some(rest) if needs_apostrophe(rest) => rest,
             _ => cell,
         };
         Some(cell.trim()).filter(|c| !c.is_empty())
     }
+}
+
+/// Whether a cell's text needs a leading apostrophe to be kept as written:
+/// it starts with a formula character (`=`, `+`, `-`, `@`, tab or CR), which
+/// a spreadsheet would run as a formula, or with apostrophes before one, which
+/// [`Layout::cell`] would otherwise take as that protective apostrophe. The
+/// export adds the apostrophe and `Layout::cell` drops it, so a cell reads
+/// back as written.
+pub fn needs_apostrophe(text: &str) -> bool {
+    text.trim_start_matches('\'')
+        .starts_with(['=', '+', '-', '@', '\t', '\r'])
 }
 
 /// Reads a date in the Sheet's `YYYY-MM-DD`, or as the personal tracker
@@ -934,6 +946,10 @@ mod tests {
             ("'-1", "-1"),
             ("'@home", "@home"),
             ("'Tis the season", "'Tis the season"),
+            // A cell that itself starts with `'` and a formula character is
+            // exported with one more apostrophe (#65).
+            ("''=1+1", "'=1+1"),
+            ("'''-1", "''-1"),
             ("  ", ""),
         ] {
             cells[0] = text.into();
