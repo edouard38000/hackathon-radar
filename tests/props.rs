@@ -394,17 +394,9 @@ fn parse_events_never_panics(feed: Feed) -> bool {
 
 /// Every cell an exported Sheet row writes from a listing's own text reads back through
 /// `read_csv` and `Layout::cell` as written (trimmed), and the CSV gives back each row exactly.
-#[ignore = "bug #65"]
 #[ephyra::test(config = props(300), gen = gens::vec(listings::listing()).len(1..=3))]
 fn sheet_cells_read_back(listings: Vec<Listing>) -> TestResult {
     cells_read_back(&listings, |_| false)
-}
-
-/// [`sheet_cells_read_back`] on every cell but those starting with `'` and a formula character,
-/// which bug #65 reads back without their apostrophe.
-#[ephyra::test(config = props(300), gen = gens::vec(listings::listing()).len(1..=3))]
-fn sheet_cells_read_back_but_an_apostrophe_formula(listings: Vec<Listing>) -> TestResult {
-    cells_read_back(&listings, apostrophe_then_formula)
 }
 
 /// Countries as Sources store them, which `parse_country` reads.
@@ -454,7 +446,7 @@ fn row_inputs() -> BoxGen<RowInput> {
 /// (how and its detail), Getting there, fare, eligibility, link, Found on, and the Notes'
 /// marks (the Doesn't Fit reason as written, and no notified, Ended or checked-fare mark the
 /// export didn't write). A blank name is the one thing that doesn't read: `MissingName`.
-#[ignore = "bugs #65 and #68"]
+#[ignore = "bug #68"]
 #[ephyra::test(config = props(300), gen = row_inputs())]
 fn exported_rows_read_back_through_row_parse(input: RowInput) -> TestResult {
     row_round_trip(input, |_| false, |_| false)
