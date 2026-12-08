@@ -692,16 +692,8 @@ fn fare_round_trip(fare: StoredFare) -> TestResult {
 /// any price a Fare holds but `u32::MAX`: `parse_amount` reads amounts below `u32::MAX` only
 /// (its range stops there, so a rounded amount always fits), and a Fare of 4,294,967,295 isn't
 /// one a flight costs.
-#[ignore = "bug #66"]
 #[ephyra::test(config = props(300), gen = stored_fares(gens::int(1u32..=u32::MAX - 1).boxed()))]
 fn exported_fares_read_back(fare: StoredFare) -> TestResult {
-    fare_round_trip(fare)
-}
-
-/// [`exported_fares_read_back`] for prices under a million, which bug #66 doesn't
-/// reach.
-#[ephyra::test(config = props(300), gen = stored_fares(gens::int(1u32..=999_999).boxed()))]
-fn exported_fares_under_a_million_read_back(fare: StoredFare) -> TestResult {
     fare_round_trip(fare)
 }
 
