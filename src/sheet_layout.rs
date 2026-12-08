@@ -520,7 +520,7 @@ pub fn read_notes(notes: &str) -> NoteMarks {
             let rest = &notes[at + "Doesn't Fit".len()..];
             let why = match rest.strip_prefix(':') {
                 Some(why) => why.trim(),
-                None => rest.trim().trim_start_matches(['–', '—', '-']).trim(),
+                None => rest.trim().trim_start_matches(['–', '—', '-', ':']).trim(),
             };
             marks.ruled_out = Some(why.to_owned());
             &notes[..at]
@@ -958,6 +958,7 @@ mod tests {
         ] {
             assert_eq!(read_notes(&format!("Doesn't Fit: {why}")), reason_only(why));
         }
+        assert_eq!(read_notes("Doesn't Fit : too far"), reason_only("too far"));
         // Marks before the reason are still read.
         let marks = read_notes("Ended; 🔔 notified 2026-11-02; Doesn't Fit: a; b");
         assert!(marks.ended);
