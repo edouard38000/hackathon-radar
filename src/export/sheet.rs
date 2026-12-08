@@ -120,6 +120,7 @@ fn cell(column: Column, l: &Listed, profile: &Profile, today: NaiveDate) -> Opti
             if h.dates() == Dates::SubmissionPeriod {
                 notes.push("Start and End are the submission period".to_owned());
             }
+            // Last: `read_notes` reads everything after `Doesn't Fit:` as the reason.
             if let Some(why) = &l.not_fitting {
                 notes.push(format!("Doesn't Fit: {why}"));
             }
