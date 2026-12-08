@@ -60,7 +60,7 @@ pub fn row(listed: &Listed, profile: &Profile, today: NaiveDate) -> Vec<String> 
 }
 
 /// Keeps a cell that a spreadsheet would read as a formula (it starts with
-/// `=`, `+`, `-` or `@`) as text, with a leading apostrophe, which Sheets
+/// `=`, `+`, `-`, `@`, tab or CR) as text, with a leading apostrophe, which Sheets
 /// hides. Names and details come from listings on the web, so they are never
 /// run as formulas. A cell already starting with apostrophes before such a
 /// character gets one more, so that the import, which drops one, reads it as
@@ -151,7 +151,7 @@ mod tests {
             crate::sheet_layout::Layout::from_header(&headers().map(str::to_owned)).unwrap();
         let mut cells = vec![String::new(); Column::ALL.len()];
         for text in ["'=1+1", "''@x", "'Tis", "'"] {
-            cells[0] = as_text(text.into());
+            cells[Column::Hackathon.index()] = as_text(text.into());
             assert_eq!(layout.cell(&cells, Column::Hackathon), Some(text));
         }
         assert_eq!(as_text("'=1+1".into()), "''=1+1");

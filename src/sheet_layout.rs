@@ -196,9 +196,9 @@ impl Layout {
     }
 
     /// One cell, trimmed, or `None` when empty. The apostrophe a spreadsheet
-    /// export puts before a cell [`needs_apostrophe`] says would be misread
-    /// (one starting with `=`, `+`, `-` or `@`, so it isn't run as a formula)
-    /// is dropped.
+    /// export puts before a cell (one starting with `=`, `+`, `-`, `@`, tab or
+    /// CR, so it isn't run as a formula, or with apostrophes before one: see
+    /// [`needs_apostrophe`]) is dropped.
     pub fn cell<'c>(&self, cells: &'c [String], column: Column) -> Option<&'c str> {
         let cell = cells.get(self.at[column.index()])?;
         let cell = match cell.strip_prefix('\'') {

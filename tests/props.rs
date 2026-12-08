@@ -206,7 +206,8 @@ fn written_cells(l: &Listed) -> Vec<(Column, Option<String>)> {
     ]
 }
 
-/// A cell an export writes as `'` and a formula character: the case of bug #65.
+/// A cell starting with `'` and a formula character, which bug #65 (fixed) read back without its
+/// apostrophe.
 fn apostrophe_then_formula(value: &str) -> bool {
     value
         .strip_prefix('\'')
@@ -452,20 +453,19 @@ fn exported_rows_read_back_through_row_parse(input: RowInput) -> TestResult {
     row_round_trip(input, |_| false, |_| false)
 }
 
-/// [`exported_rows_read_back_through_row_parse`] with bug #65's cells skipped, so that what fails
-/// is bug #68 alone.
+/// [`exported_rows_read_back_through_row_parse`] with the cells bug #65 broke (fixed) skipped,
+/// as it was written to show bug #68 alone.
 #[ignore = "bug #68"]
 #[ephyra::test(config = props(300), gen = row_inputs())]
 fn exported_notes_read_back(input: RowInput) -> TestResult {
     row_round_trip(input, apostrophe_then_formula, |_| false)
 }
 
-/// [`exported_rows_read_back_through_row_parse`], but not comparing a whole cell (name,
-/// eligibility, link) that starts with `'` and a formula character (bug #65), nor the Notes of
-/// a Doesn't Fit reason that bug #68 misreads.
+/// [`exported_rows_read_back_through_row_parse`], but not comparing the Notes of a Doesn't Fit
+/// reason that bug #68 misreads.
 #[ephyra::test(config = props(300), gen = row_inputs())]
 fn exported_rows_read_back_but_known_bugs(input: RowInput) -> TestResult {
-    row_round_trip(input, apostrophe_then_formula, misread_reason)
+    row_round_trip(input, |_| false, misread_reason)
 }
 
 /// A Doesn't Fit reason that bug #68 misreads: one with `;` or `🔔` (where `read_notes` cuts it),
@@ -506,7 +506,7 @@ fn row_round_trip(
     };
     let row = match parsed {
         Ok(row) => row,
-        // Bug #65 can strip a name such as `'\r` down to a blank one.
+        // Bug #65 (fixed) stripped a name such as `'\r` down to a blank one.
         Err(RowError::MissingName) if skip(&l.hackathon.name) => return TestResult::Pass,
         Err(e) => return TestResult::fail(format!("the row didn't read: {e}")),
     };
