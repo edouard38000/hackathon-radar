@@ -495,7 +495,8 @@ pub struct NoteMarks {
     /// Travel-funded. As for `notified`.
     pub travel_notified: Option<Option<NaiveDate>>,
     /// Why it was ruled out, possibly empty: the personal tracker's
-    /// `OUT OF SCOPE – <why>`, or the export's `Doesn't Fit: <why>`.
+    /// `OUT OF SCOPE – <why>` (up to a `;` or `🔔`), or the export's
+    /// `Doesn't Fit: <why>` (to the end of the cell, which the export ends with).
     pub ruled_out: Option<String>,
     /// `Ended`: it's over.
     pub ended: bool,
@@ -507,6 +508,36 @@ pub struct NoteMarks {
 /// Reads the marks in a Notes cell.
 pub fn read_notes(notes: &str) -> NoteMarks {
     let mut marks = NoteMarks::default();
+    // The export writes `Doesn't Fit: <why>` last, with the reason as it is, so everything after
+    // it is the reason, and the marks are only in what comes before. Whichever of the two
+    // markers comes first is the one the row was written with; the other is part of a reason.
+    let ruled_out = ["OUT OF SCOPE", "Doesn't Fit"]
+        .into_iter()
+        .filter_map(|marker| notes.find(marker).map(|at| (at, marker)))
+        .min();
+    let notes = match ruled_out {
+        Some((at, "Doesn't Fit")) => {
+            let rest = &notes[at + "Doesn't Fit".len()..];
+            let why = match rest.strip_prefix(':') {
+                Some(why) => why.trim(),
+                None => rest.trim().trim_start_matches(['–', '—', '-', ':']).trim(),
+            };
+            marks.ruled_out = Some(why.to_owned());
+            &notes[..at]
+        }
+        Some((at, marker)) => {
+            let why = notes[at + marker.len()..]
+                .split(['🔔', ';'])
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_start_matches(['–', '—', '-', ':'])
+                .trim();
+            marks.ruled_out = Some(why.to_owned());
+            notes
+        }
+        None => notes,
+    };
     for (at, _) in notes.match_indices('🔔') {
         let rest = notes[at + '🔔'.len_utf8()..].trim_start();
         let (slot, rest) = if let Some(rest) = rest.strip_prefix("notified") {
@@ -522,19 +553,6 @@ pub fn read_notes(notes: &str) -> NoteMarks {
             (Some(Some(earlier)), None) => Some(earlier),
             (_, date) => date,
         });
-    }
-    for marker in ["OUT OF SCOPE", "Doesn't Fit"] {
-        if let Some(at) = notes.find(marker) {
-            let why = notes[at + marker.len()..]
-                .split(['🔔', ';'])
-                .next()
-                .unwrap_or("")
-                .trim()
-                .trim_start_matches(['–', '—', '-', ':'])
-                .trim();
-            marks.ruled_out = Some(why.to_owned());
-            break;
-        }
     }
     marks.ended = notes
         .split(|c: char| !c.is_alphanumeric())
@@ -919,6 +937,37 @@ mod tests {
         assert!(!read_notes("fare estimated from web search").fare_verified);
         assert!(!read_notes("fare checked via web search").fare_verified);
         assert_eq!(read_notes(""), NoteMarks::default());
+    }
+
+    /// Bug #68: the export's Doesn't Fit reason is read whole, and nothing in it is a mark.
+    #[test]
+    fn an_exported_doesnt_fit_reason_reads_back_whole() {
+        let reason_only = |why: &str| NoteMarks {
+            ruled_out: Some(why.to_owned()),
+            ..NoteMarks::default()
+        };
+        // The smallest failing input the property found.
+        assert_eq!(read_notes("Doesn't Fit: ;"), reason_only(";"));
+        for why in [
+            "too far; and the dates clash",
+            "🔔 notified 2026-11-02",
+            "Ended",
+            "fare checked via Google Flights",
+            "- a list of reasons",
+            "OUT OF SCOPE as well",
+        ] {
+            assert_eq!(read_notes(&format!("Doesn't Fit: {why}")), reason_only(why));
+        }
+        assert_eq!(read_notes("Doesn't Fit : too far"), reason_only("too far"));
+        // Marks before the reason are still read.
+        let marks = read_notes("Ended; 🔔 notified 2026-11-02; Doesn't Fit: a; b");
+        assert!(marks.ended);
+        assert_eq!(marks.notified, Some(Some(day(2026, 11, 2))));
+        assert_eq!(marks.ruled_out.as_deref(), Some("a; b"));
+        // The personal tracker's form still ends its reason at `;` or `🔔`.
+        let marks = read_notes("OUT OF SCOPE – pitch; 🔔 notified 2026-11-02");
+        assert_eq!(marks.ruled_out.as_deref(), Some("pitch"));
+        assert_eq!(marks.notified, Some(Some(day(2026, 11, 2))));
     }
 
     #[test]

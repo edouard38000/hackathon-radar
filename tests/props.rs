@@ -447,42 +447,19 @@ fn row_inputs() -> BoxGen<RowInput> {
 /// (how and its detail), Getting there, fare, eligibility, link, Found on, and the Notes'
 /// marks (the Doesn't Fit reason as written, and no notified, Ended or checked-fare mark the
 /// export didn't write). A blank name is the one thing that doesn't read: `MissingName`.
-#[ignore = "bug #68"]
 #[ephyra::test(config = props(300), gen = row_inputs())]
 fn exported_rows_read_back_through_row_parse(input: RowInput) -> TestResult {
-    row_round_trip(input, |_| false, |_| false)
+    row_round_trip(input, |_| false)
 }
 
 /// [`exported_rows_read_back_through_row_parse`] with the cells bug #65 broke (fixed) skipped,
-/// as it was written to show bug #68 alone.
-#[ignore = "bug #68"]
+/// as it was written to show bug #68 (fixed) alone.
 #[ephyra::test(config = props(300), gen = row_inputs())]
 fn exported_notes_read_back(input: RowInput) -> TestResult {
-    row_round_trip(input, apostrophe_then_formula, |_| false)
+    row_round_trip(input, apostrophe_then_formula)
 }
 
-/// [`exported_rows_read_back_through_row_parse`], but not comparing the Notes of a Doesn't Fit
-/// reason that bug #68 misreads.
-#[ephyra::test(config = props(300), gen = row_inputs())]
-fn exported_rows_read_back_but_known_bugs(input: RowInput) -> TestResult {
-    row_round_trip(input, |_| false, misread_reason)
-}
-
-/// A Doesn't Fit reason that bug #68 misreads: one with `;` or `🔔` (where `read_notes` cuts it),
-/// or with the words of a mark (the word `Ended`, `fare checked`).
-fn misread_reason(why: &str) -> bool {
-    why.contains([';', '🔔'])
-        || why
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|word| word == "Ended")
-        || why.to_lowercase().contains("fare checked")
-}
-
-fn row_round_trip(
-    input: RowInput,
-    skip: fn(&str) -> bool,
-    skip_reason: fn(&str) -> bool,
-) -> TestResult {
+fn row_round_trip(input: RowInput, skip: fn(&str) -> bool) -> TestResult {
     let (listing, country, label, fare) = input;
     let mut l = listing.listed(0);
     l.hackathon.country = country.map(Into::into);
@@ -545,9 +522,6 @@ fn row_round_trip(
     ];
     if let Some((what, _)) = checks.iter().find(|(_, ok)| !ok) {
         return TestResult::fail(format!("{what} didn't read back: {row:?} from {l:?}"));
-    }
-    if l.not_fitting.as_deref().is_some_and(skip_reason) {
-        return TestResult::Pass;
     }
     let marks = row.marks();
     let expected = NoteMarks {
