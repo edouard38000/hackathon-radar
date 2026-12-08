@@ -468,14 +468,16 @@ pub fn parse_fare(text: &str) -> Option<FareCell> {
     })
 }
 
-/// A whole amount: `185`, `185.40`, `1,240` or `99,50`.
+/// A whole amount: `185`, `185.40`, `1,240`, `12,500,000` or `99,50`.
 fn parse_amount(text: &str) -> Option<u32> {
     let text = text.trim();
-    // A comma followed by three digits groups thousands; otherwise it's a decimal point.
-    let text = match text.split_once(',') {
-        Some((whole, rest)) if rest.len() == 3 && !rest.contains(',') => format!("{whole}{rest}"),
-        _ => text.replace(',', "."),
-    };
+    // Commas that each start a group of three digits group thousands, as `Currency::format`
+    // writes them; otherwise a comma is a decimal point.
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let mut groups = whole.split(',').skip(1).peekable();
+    let grouped =
+        groups.peek().is_some() && groups.all(|group| group.len() == 3) && !fraction.contains(',');
+    let text = text.replace(',', if grouped { "" } else { "." });
     let amount: f64 = text.parse().ok()?;
     (0.5..f64::from(u32::MAX))
         .contains(&amount)
@@ -860,6 +862,26 @@ mod tests {
         }
         assert_eq!(parse_fare("0"), None);
         assert_eq!(parse_fare("cheap"), None);
+    }
+
+    /// Bug #66: an exported Fare of a million or more has two thousands commas.
+    #[test]
+    fn reads_fares_of_a_million_and_more() {
+        let price = |amount, currency: &str| {
+            Some(FareCell::Price {
+                amount,
+                currency: currency.into(),
+                from_airport: None,
+                verified: Some(true),
+            })
+        };
+        assert_eq!(parse_fare("~€1,000,000"), price(1_000_000, "€"));
+        assert_eq!(parse_fare("~IDR 12,500,000"), price(12_500_000, "IDR"));
+        assert_eq!(parse_fare("~€1,234,567.40"), price(1_234_567, "€"));
+        assert_eq!(parse_fare("~€1,240.50"), price(1_241, "€"));
+        assert_eq!(parse_fare("~€4,294,967,294"), price(4_294_967_294, "€"));
+        assert_eq!(parse_fare("~€1,23,456"), None);
+        assert_eq!(parse_fare("~€1,234.5,6"), None);
     }
 
     #[test]
