@@ -382,7 +382,15 @@ fn the_calendar_has_one_all_day_event_per_open_deadline_and_reads_back() {
     let listed = collect(&harness, Scope::Fitting);
     let calendar = ics_export::calendar(&listed, &harness.profile, now());
 
-    golden("deadlines.ics", &calendar.text);
+    // The golden copy holds a placeholder for the version, so a release doesn't change it.
+    let version = concat!("hackathon-radar ", env!("CARGO_PKG_VERSION"), "//EN");
+    assert!(calendar.text.contains(version));
+    golden(
+        "deadlines.ics",
+        &calendar
+            .text
+            .replace(version, "hackathon-radar VERSION//EN"),
+    );
     assert_eq!(calendar.events, 5);
     assert_eq!(calendar.summary(), "5 deadlines in the calendar.");
 
