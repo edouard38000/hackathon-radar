@@ -1,6 +1,6 @@
 [package]
 name = "hackathon-radar"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.88"
 description = "A self-hosted tracker that finds hackathons that fit you and alerts you about them."

@@ -8,13 +8,13 @@ hackathon-radar runs on your own macOS or Linux machine, using your own Agent an
 
 Download the archive and its `.sha256` from [GitHub Releases](https://github.com/edouard38000/hackathon-radar/releases). Choose `aarch64-apple-darwin` for Apple silicon, `x86_64-apple-darwin` for Intel Macs, `x86_64-unknown-linux-gnu` for Intel/AMD Linux or `aarch64-unknown-linux-gnu` for ARM64 Linux. Linux binaries are built on Ubuntu 22.04 and require **glibc 2.35 or later**, covering Ubuntu 22.04 and Debian 12. Older distributions or musl-based systems need a source build.
 
-Verify the checksum before extracting. For example, for version 0.1.0 on Apple silicon, in the download directory:
+Verify the checksum before extracting. For example, for version 0.1.1 on Apple silicon, in the download directory:
 
 ```sh
-shasum -a 256 -c hackathon-radar-0.1.0-aarch64-apple-darwin.tar.gz.sha256
+shasum -a 256 -c hackathon-radar-0.1.1-aarch64-apple-darwin.tar.gz.sha256
 mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-tar -xzf hackathon-radar-0.1.0-aarch64-apple-darwin.tar.gz -C "$HOME/.local/opt"
-ln -sfn "$HOME/.local/opt/hackathon-radar-0.1.0-aarch64-apple-darwin/hackathon-radar" "$HOME/.local/bin/hackathon-radar"
+tar -xzf hackathon-radar-0.1.1-aarch64-apple-darwin.tar.gz -C "$HOME/.local/opt"
+ln -sfn "$HOME/.local/opt/hackathon-radar-0.1.1-aarch64-apple-darwin/hackathon-radar" "$HOME/.local/bin/hackathon-radar"
 export PATH="$HOME/.local/bin:$PATH"
 hackathon-radar --version
 ```
@@ -24,7 +24,7 @@ Use the filename and directory name for your version and target. Each archive ex
 The binaries are not signed or notarized. If macOS Gatekeeper blocks a downloaded binary, first verify its origin and checksum. You can then remove the downloaded-file quarantine attribute from that binary only:
 
 ```sh
-xattr -d com.apple.quarantine "$HOME/.local/opt/hackathon-radar-0.1.0-aarch64-apple-darwin/hackathon-radar"
+xattr -d com.apple.quarantine "$HOME/.local/opt/hackathon-radar-0.1.1-aarch64-apple-darwin/hackathon-radar"
 ```
 
 This removes the quarantine marker; it does not sign the binary. Only do it for a binary you trust, and only if the attribute is present.
@@ -49,7 +49,7 @@ cargo install --path . --locked
 hackathon-radar --version
 ```
 
-Keep the checkout at the same path while using its sidecar, or copy the sidecar beside the installed binary as above. This option also works before the first release is published.
+Keep the checkout at the same path while using its sidecar, or copy the sidecar beside the installed binary as above.
 
 ## Costs
 
@@ -302,11 +302,11 @@ These respect `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`; remove an
 
    It repeats the manual release check against the real world in about ten minutes: `init` with a test Alert over ntfy, `doctor --json`, two dry runs around a real Run whose Welcome Alert must reach ntfy.sh, and `schedule install` and `uninstall`. It uses a temporary Profile, database and directories, and leaves nothing behind but a few ntfy messages on a random topic. It refuses to start while a hackathon-radar schedule is installed, so run `schedule uninstall` first on a machine that has one, and `schedule install` again afterwards. See the README's [Development](https://github.com/edouard38000/hackathon-radar#the-live-end-to-end-test) section for what it checks and leaves behind.
 3. Optionally run the Release workflow with `workflow_dispatch` from that commit. It builds and uploads Actions artifacts for all four targets, without creating or uploading a GitHub Release.
-4. Tag and push the version (for example, after bumping to 0.1.0):
+4. Tag and push the version (for example, after bumping to 0.1.1):
 
    ```sh
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.1.1
+   git push origin v0.1.1
    ```
 
 5. Check the workflow and [GitHub Release](https://github.com/edouard38000/hackathon-radar/releases). The tag must equal `v` plus the Cargo version or validation fails. Each archive must contain one `hackathon-radar-<version>-<target>/` directory holding the executable, `sidecar/photon` (with `.npmrc`, without `node_modules`), README, both licences and this guide, plus a separate SHA-256 checksum for the archive. Smoke-test the extracted binaries on their platforms, especially the cross-compiled Intel macOS build.

@@ -126,7 +126,7 @@ hackathon-radar runs on your own macOS or Linux machine. The quickest way in is 
 
 ### Prerequisites
 
-* **The binary:** a [release archive](https://github.com/edouard38000/hackathon-radar/releases) (no Rust needed) once the first release is out, or Rust 1.88 or later to build it with cargo.
+* **The binary:** a [release archive](https://github.com/edouard38000/hackathon-radar/releases) (no Rust needed), or Rust 1.88 or later to build it with cargo.
 * **An Agent:** [Claude Code](https://docs.anthropic.com/en/docs/claude-code) with `claude` on your `PATH` and signed in (run `claude` once yourself). Codex works too, behind an experimental opt-in, or any other coding agent through a command template; see [The Agent](#the-agent).
 * **For Photon (iMessage) Alerts only:** [Node.js](https://nodejs.org) 20.18.1 or later. ntfy needs no Node.
 
@@ -139,14 +139,14 @@ hackathon-radar runs on your own macOS or Linux machine. The quickest way in is 
    ```
 2. Open it in Claude Code (or Codex) and say **"set me up"**.
 
-Open this repo in Claude Code (or Codex) and say "set me up". Your coding agent then follows the setup skill in [`.claude/skills/setup-hackathon-radar/SKILL.md`](.claude/skills/setup-hackathon-radar/SKILL.md): it checks what you have installed, installs a release binary or uses `cargo install`, asks you about your Home, Countries, budget, Themes, Agent and Alert channel, runs `hackathon-radar init` and `hackathon-radar doctor` for you, explains anything that needs fixing, and finishes once a test Alert has reached your phone. It never asks for your keys in the chat: you type them into `init`'s hidden prompts in your own terminal, and they go to your keychain. Claude Code picks the skill up on its own; Codex and other agents are pointed at it by [`AGENTS.md`](AGENTS.md). Claude Code is recommended; the Codex adapter for Runs requires an experimental opt-in.
+Your coding agent then follows the setup skill in [`.claude/skills/setup-hackathon-radar/SKILL.md`](.claude/skills/setup-hackathon-radar/SKILL.md): it checks what you have installed, installs a release binary or uses `cargo install`, asks you about your Home, Countries, budget, Themes, Agent and Alert channel, runs `hackathon-radar init` and `hackathon-radar doctor` for you, explains anything that needs fixing, and finishes once a test Alert has reached your phone. It never asks for your keys in the chat: you type them into `init`'s hidden prompts in your own terminal, and they go to your keychain. Claude Code picks the skill up on its own; Codex and other agents are pointed at it by [`AGENTS.md`](AGENTS.md). Claude Code is recommended; the Codex adapter for Runs requires an experimental opt-in.
 
 #### Installing the binary yourself
 
-Install the archive for your platform from [GitHub Releases](https://github.com/edouard38000/hackathon-radar/releases), keeping its `sidecar/` folder next to the binary, or install from crates.io with `cargo install hackathon-radar --locked` (Rust 1.88 or later). Neither is published yet; until the first release, build from a checkout with `cargo install --path . --locked`.
+Install the archive for your platform from [GitHub Releases](https://github.com/edouard38000/hackathon-radar/releases), keeping its `sidecar/` folder next to the binary, or install from crates.io with `cargo install hackathon-radar --locked` (Rust 1.88 or later). To build the code in this repo instead, run `cargo install --path . --locked` from a checkout.
 
 ```sh
-cargo install hackathon-radar --locked   # from crates.io, once it is published
+cargo install hackathon-radar --locked   # from crates.io
 cargo install --path . --locked          # from this checkout
 ```
 
@@ -154,7 +154,7 @@ See the [setup guide](docs/setup-guide.md) for install details, costs, Photon ca
 
 #### Setting up by hand
 
-Without a coding agent, install the binary (`cargo install --path . --locked` from this checkout) and run:
+Without a coding agent, install the binary (`cargo install hackathon-radar --locked`, or a release archive) and run:
 
 ```sh
 hackathon-radar init
@@ -336,7 +336,7 @@ The [setup guide](docs/setup-guide.md) holds the reference detail:
 - [x] `doctor`, `schedule`, reports, calendar and Sheet exports, and Sheet import
 - [x] The "set me up" setup skill, and a live end-to-end test run before each release
 - [ ] The maintainer's switch-over test from the old personal tracker ([#20][issue-20])
-- [ ] The first release: archives on GitHub Releases and the crate on crates.io ([#20][issue-20])
+- [x] The first release: archives on [GitHub Releases](https://github.com/edouard38000/hackathon-radar/releases) and the crate on [crates.io](https://crates.io/crates/hackathon-radar)
 
 The [v1 spec (#1)][issue-1] has the whole plan, and what is out of scope for now: a hosted service, Windows, Telegram, email or SMS Alerts, several Profiles on one install, and a web interface. See the [open issues][issues-url] for everything proposed (and known issues).
 
