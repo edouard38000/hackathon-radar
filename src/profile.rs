@@ -983,6 +983,7 @@ mod tests {
         let err = Profile::load(Path::new("/nonexistent/profile.toml")).unwrap_err();
         assert!(matches!(err, ProfileError::NotFound { .. }));
         assert!(err.to_string().contains("--profile"), "{err}");
+        assert!(err.to_string().contains("`hackathon-radar init`"), "{err}");
     }
 
     const HOME: &str = "countries = [\"Belgium\"]\n[home]\ncity = \"Lyon\"\nairports = [\"LYS\"]\n";
