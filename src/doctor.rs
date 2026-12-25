@@ -552,15 +552,13 @@ pub(crate) fn error_line(error: &anyhow::Error, hide: Option<&str>) -> String {
 }
 
 /// Why fetching `url` failed, on one line, without repeating the URL; with
-/// `private`, the URL never shows.
+/// `private`, no part of the URL ever shows.
 pub(crate) fn fetch_error(error: &anyhow::Error, url: &str, private: bool) -> String {
-    let text = format!("{error:#}").replace(&format!("fetching {url}: "), "");
-    let text = if private {
-        text.replace(url, "[hidden]")
+    one_line(&if private {
+        crate::http::why_private_fetch_failed(error)
     } else {
-        text
-    };
-    one_line(&text)
+        format!("{error:#}").replace(&format!("fetching {url}: "), "")
+    })
 }
 
 #[cfg(test)]

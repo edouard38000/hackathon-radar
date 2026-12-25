@@ -12,6 +12,8 @@ const PIECES: &[&str] = &[
     "https://calendar.example.org/SECRET/basic.ics",
     "https://me:SECRET@calendar.example.org:8443?key=SECRET",
     "webcal://calendar.example.org/SECRET#SECRET",
+    "calendar.example.org/SECRET/basic.ics",
+    "SECRET/basic.ics",
     "[",
     "]",
     "\"",
@@ -28,7 +30,7 @@ const PIECES: &[&str] = &[
 ];
 
 /// Whatever is written after `ics = `, neither reader of the Profile (a Run's and `init`'s) shows
-/// more of an address than its host.
+/// a part of an address that can be private.
 #[ephyra::test(config = props(1000), gen = gens::vec(gens::pick_from(PIECES.to_vec())).len(1..=8))]
 fn a_mistake_in_the_calendars_never_shows_an_address(pieces: Vec<&'static str>) -> TestResult {
     let text = format!(
@@ -44,7 +46,7 @@ fn a_mistake_in_the_calendars_never_shows_an_address(pieces: Vec<&'static str>) 
     classify(errors.iter().all(Option::is_none), "no mistake");
     for error in errors.iter().flatten() {
         let said = error.to_string();
-        classify(said.contains("calendar.example.org"), "names the host");
+        classify(said.contains(": line "), "says where");
         if said.contains("SECRET") {
             return TestResult::fail(said);
         }
