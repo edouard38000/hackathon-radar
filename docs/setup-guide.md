@@ -1,6 +1,6 @@
 # Setup guide
 
-hackathon-radar runs on your own macOS or Linux machine, using your own Agent and Alert channel. It is for personal use only: each Source's terms apply, and collected data must not be redistributed. The usual starting point is to open the repo in Claude Code or Codex and say "set me up"; the [setup skill](https://github.com/edouard38000/hackathon-radar/blob/main/.claude/skills/setup-hackathon-radar/SKILL.md) drives the same `init` and `doctor` commands described here.
+hackathon-radar runs on your own macOS or Linux machine, using your own Agent and Alert channel. It is for personal use only: each Source's terms apply, and collected data must not be redistributed. The usual starting point is to clone the repo, start `claude` (or `codex`) in its folder and say "set me up"; the [setup skill](https://github.com/edouard38000/hackathon-radar/blob/main/.claude/skills/setup-hackathon-radar/SKILL.md) drives the same `init` and `doctor` commands described here.
 
 ## Install options
 
@@ -60,7 +60,7 @@ Keep the checkout at the same path while using its sidecar, or copy the sidecar 
 
 ## Agent options
 
-**Claude Code is the default and recommended Agent.** Install it separately, put `claude` on PATH and run `claude` yourself to sign in with your subscription or API account. `init` detects the installed Agent and lets you choose it.
+**Claude Code is the default and recommended Agent.** [Install it separately](https://code.claude.com/docs/en/quickstart), put `claude` on PATH and run `claude` yourself to sign in with your subscription or API account. The Claude desktop app alone isn't enough: it doesn't install the `claude` command, which every Run uses. `init` detects the installed Agent and lets you choose it.
 
 **Codex is experimental.** Install and sign in through its own CLI. Choosing it during setup requires `--agent codex --experimental`. Its read-only lockdown has not been verified against a real Codex CLI. If Codex ignored one of the settings, it could retain a shell that reads your whole disk while reading arbitrary web pages. Only opt in if you accept that warning; Runs also print an experimental warning. Using Codex to drive the setup skill does not require choosing it as the Agent for Runs.
 
@@ -80,7 +80,7 @@ Setup ends when the test Alert actually arrives on your phone. A successful send
 
 ### Setting up by hand
 
-Without a coding agent, install the binary (`cargo install --path . --locked` from this checkout) and run:
+Without a coding agent, install the binary (see [Install options](#install-options)) and run:
 
 ```sh
 hackathon-radar init
@@ -222,18 +222,17 @@ hackathon-radar schedule status
 hackathon-radar doctor --json
 ```
 
-The default is Monday and Thursday at 08:00 local time. To change it, edit the Profile's `[schedule]` section using [the example Profile](https://github.com/edouard38000/hackathon-radar/blob/main/examples/profile.toml), then run `schedule install` again. macOS uses launchd; Linux uses a systemd user timer. On Linux, enable lingering with `loginctl enable-linger` if you want the timer to run while logged out.
+The default is Monday and Thursday at 08:00 local time. To change it, edit the Profile's `[schedule]` section using [the example Profile](https://github.com/edouard38000/hackathon-radar/blob/main/examples/profile.toml), then run `schedule install` again. macOS uses launchd; Linux uses a systemd user timer. On Linux, enable lingering with `loginctl enable-linger` if you want the timer to run while logged out. A Mac that is asleep at Run time starts the Run when it wakes; on one that is shut down or logged out, that Run is skipped and the next one comes on the next scheduled day (`hackathon-radar run` does one by hand). On Linux, a missed Run starts once the timer is active again.
 
 `doctor` exits 1 when a check fails, and its JSON names a reason and fix for each check. It checks Sources over the network but never asks an Agent to judge anything. `--offline` skips network checks. It sends no Alert unless you explicitly pass `--send-test-alert`; only retry a test after fixing a delivery problem. `hackathon-radar run --dry-run` previews the Alert without sending or marking Hackathons as Announced, but does use your Agent and Sources.
 
 ### What doctor checks
 
 ```sh
-hackathon-radar doctor                    # pass --profile and --db as for `run`
-hackathon-radar doctor --offline          # skip the network checks
-hackathon-radar doctor --send-test-alert  # also send one test Alert
-hackathon-radar doctor --json             # machine-readable, for the setup skill
+hackathon-radar doctor
 ```
+
+Add `--offline` to skip the network checks, `--send-test-alert` to send one test Alert as well, or `--json` for output a program can read, such as the setup skill. `--profile` and `--db` work as for `run`.
 
 `doctor` checks everything a Run depends on and says plainly what's wrong and how to fix it. Each check prints `pass`, `warn` or `fail` (or `skip`), a one-line reason and, when there is something to do, a one-line fix:
 
@@ -300,7 +299,7 @@ These respect `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`; remove an
    cargo test --locked --test live -- --ignored
    ```
 
-   It repeats the manual release check against the real world in about ten minutes: `init` with a test Alert over ntfy, `doctor --json`, two dry runs around a real Run whose Welcome Alert must reach ntfy.sh, and `schedule install` and `uninstall`. It uses a temporary Profile, database and directories, and leaves nothing behind but a few ntfy messages on a random topic. It refuses to start while a hackathon-radar schedule is installed, so run `schedule uninstall` first on a machine that has one, and `schedule install` again afterwards. See the README's [Development](https://github.com/edouard38000/hackathon-radar#the-live-end-to-end-test) section for what it checks and leaves behind.
+   It repeats the manual release check against the real world in 10 to 25 minutes: `init` with a test Alert over ntfy, `doctor --json`, two dry runs around a real Run whose Welcome Alert must reach ntfy.sh, and `schedule install` and `uninstall`. It uses a temporary Profile, database and directories, and leaves nothing behind but a few ntfy messages on a random topic. It refuses to start while a hackathon-radar schedule is installed, so run `schedule uninstall` first on a machine that has one, and `schedule install` again afterwards. See the README's [Development](https://github.com/edouard38000/hackathon-radar#the-live-end-to-end-test) section for what it checks and leaves behind.
 3. Optionally run the Release workflow with `workflow_dispatch` from that commit. It builds and uploads Actions artifacts for all four targets, without creating or uploading a GitHub Release.
 4. Tag and push the version (for example, after bumping to 0.1.1):
 

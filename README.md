@@ -34,7 +34,13 @@
 > **Personal use only.** hackathon-radar reads public hackathon listings whose terms vary by Source. Respect those terms and do not redistribute collected data ([ADR 0001](docs/adr/0001-self-hosted-only.md)).
 
 > [!TIP]
-> **Quick start:** open this repo in Claude Code and say **"set me up"**. See [Installation](#installation).
+> **Quick start:** with [Claude Code](https://code.claude.com/docs/en/quickstart) installed, paste this in a terminal, then type **set me up**. See [Installation](#installation).
+>
+> ```sh
+> git clone https://github.com/edouard38000/hackathon-radar.git
+> cd hackathon-radar
+> claude
+> ```
 
 
 
@@ -94,7 +100,7 @@ A self-hosted hackathon tracker. An AI agent running on your own machine finds h
 
 The demo runs offline, on the made-up hackathons in [`demo/hackathons.csv`](demo/hackathons.csv). [`demo/demo.tape`](demo/demo.tape) records it with [VHS](https://github.com/charmbracelet/vhs) and says how to render it again.
 
-> **Status:** early development. Runs read the global Sources (Devpost, MLH, ETHGlobal, the CASSINI Hackathons, dev.events), the Source pack for your Home (Europe or North America) and your own ICS calendars, merge Duplicate listings, and send Alerts by iMessage through Photon, or through ntfy.
+> **Status:** released for macOS and Linux ([latest version](https://github.com/edouard38000/hackathon-radar/releases/latest)), and still young. Runs read the global Sources (Devpost, MLH, ETHGlobal, the CASSINI Hackathons, dev.events), the Source pack for your Home (Europe or North America) and your own ICS calendars, merge Duplicate listings, and send Alerts by iMessage through Photon, or through ntfy.
 
 ### Principles
 
@@ -127,7 +133,7 @@ hackathon-radar runs on your own macOS or Linux machine. The quickest way in is 
 ### Prerequisites
 
 * **The binary:** a [release archive](https://github.com/edouard38000/hackathon-radar/releases) (no Rust needed), or Rust 1.88 or later to build it with cargo.
-* **An Agent:** [Claude Code](https://docs.anthropic.com/en/docs/claude-code) with `claude` on your `PATH` and signed in (run `claude` once yourself). Codex works too, behind an experimental opt-in, or any other coding agent through a command template; see [The Agent](#the-agent).
+* **An Agent:** [Claude Code](https://docs.anthropic.com/en/docs/claude-code) with `claude` on your `PATH` and signed in (run `claude` once yourself). The Claude desktop app alone isn't enough: every Run uses the `claude` command, which you [install separately](https://code.claude.com/docs/en/quickstart). Codex works too, behind an experimental opt-in, or any other coding agent through a command template; see [The Agent](#the-agent).
 * **For Photon (iMessage) Alerts only:** [Node.js](https://nodejs.org) 20.18.1 or later. ntfy needs no Node.
 
 ### Installation
@@ -137,18 +143,29 @@ hackathon-radar runs on your own macOS or Linux machine. The quickest way in is 
    git clone https://github.com/edouard38000/hackathon-radar.git
    cd hackathon-radar
    ```
-2. Open it in Claude Code (or Codex) and say **"set me up"**.
+2. Start Claude Code in that folder (or `codex`, if you use Codex)
+   ```sh
+   claude
+   ```
+3. Say **"set me up"**
+
+In the Claude desktop app, open the folder in the Code tab instead and say the same.
 
 Your coding agent then follows the setup skill in [`.claude/skills/setup-hackathon-radar/SKILL.md`](.claude/skills/setup-hackathon-radar/SKILL.md): it checks what you have installed, installs a release binary or uses `cargo install`, asks you about your Home, Countries, budget, Themes, Agent and Alert channel, runs `hackathon-radar init` and `hackathon-radar doctor` for you, explains anything that needs fixing, and finishes once a test Alert has reached your phone. It never asks for your keys in the chat: you type them into `init`'s hidden prompts in your own terminal, and they go to your keychain. Claude Code picks the skill up on its own; Codex and other agents are pointed at it by [`AGENTS.md`](AGENTS.md). Claude Code is recommended; the Codex adapter for Runs requires an experimental opt-in.
 
 #### Installing the binary yourself
 
-Install the archive for your platform from [GitHub Releases](https://github.com/edouard38000/hackathon-radar/releases), keeping its `sidecar/` folder next to the binary, or install from crates.io with `cargo install hackathon-radar --locked` (Rust 1.88 or later). To build the code in this repo instead, run `cargo install --path . --locked` from a checkout.
+Pick one:
 
-```sh
-cargo install hackathon-radar --locked   # from crates.io
-cargo install --path . --locked          # from this checkout
-```
+* **A release archive**, with no Rust needed. Download the one for your platform from [GitHub Releases](https://github.com/edouard38000/hackathon-radar/releases) and follow [these steps](docs/setup-guide.md#release-archive-no-rust-needed). Keep its `sidecar/` folder next to the binary.
+* **crates.io**, with Rust 1.88 or later:
+  ```sh
+  cargo install hackathon-radar --locked
+  ```
+* **The code in this repo**, with Rust 1.88 or later, from a checkout:
+  ```sh
+  cargo install --path . --locked
+  ```
 
 See the [setup guide](docs/setup-guide.md) for install details, costs, Photon caveats, updating and uninstalling.
 
@@ -198,13 +215,19 @@ Options:
 
 ### Try it
 
-`hackathon-radar run --dry-run` reads the Sources (the global ones, [Devpost](https://devpost.com), [MLH](https://www.mlh.com), [ETHGlobal](https://ethglobal.com/events), the [CASSINI Hackathons](https://www.cassini.eu/hackathons/) and [dev.events](https://dev.events); the Source pack Home's country picks, Europe with [hackathon.be](https://hackathon.be), [hackathonhub.eu](https://hackathonhub.eu) and two Luma calendars, or North America with Luma's San Francisco, New York and Boston calendars; any packs you add; and any ICS calendars you add under `[sources]` in your Profile), merges listings of the same Hackathon from different Sources, keeps the listings that haven't ended and are in your Profile's Countries (which can name regions such as `"Schengen"`, `"European Union"`, `"North America"` or `"US West Coast"`), asks your Agent (Claude Code, Codex or another coding agent) which of them are real Hackathons you're eligible for and which are Travel-funded, stores the results in a local SQLite database, and prints the Alert it would send. A dry run sends nothing and marks nothing as Announced.
+See which Hackathons Fit you before you set anything up. With [the binary installed](#installing-the-binary-yourself) and `claude` signed in, paste this, with your own city in place of Brussels:
 
 ```sh
-cargo run -- run --dry-run --profile examples/profile.toml
+dir=$(mktemp -d)
+hackathon-radar init --yes --home-city Brussels --profile "$dir/profile.toml"
+hackathon-radar run --dry-run --profile "$dir/profile.toml" --db "$dir/hackathons.sqlite"
 ```
 
-Without `--dry-run`, the Alert goes to the Alert channel in your Profile: an iMessage from your own [Photon](docs/setup-guide.md#photon-imessage-alerts) line, or a push through [ntfy](https://ntfy.sh). For ntfy, which needs no account, install the ntfy app, subscribe to a hard-to-guess topic, and uncomment the `[alert_channel]` section of the example Profile with that topic. Your first Alert is a Welcome Alert listing the first 6 Hackathons that already Fit; when more Fit, it counts the rest and they are Announced too, and `hackathon-radar report` shows them all (see [Reports and exports](#reports-and-exports)). Later Runs only tell you about Hackathons that newly Fit, each one once, about known ones that newly became Travel-funded, and give a Deadline reminder 3 days before an open Hackathon that Fits closes applications; Travel-funded ones come first, at most 6 per Alert (the rest come in the next one), and nothing is sent when nothing is new. Each entry shows the dates and city, the trip or travel funding, the application status and deadline, and the link. Each Run also has your Agent recheck the deadline, status and travel funding of a few known Hackathons (see `[deadlines]` in the example Profile), including, less often, closed ones that could still reopen (deadline unknown or not passed, not started yet); one that reopens is announced then. If your ntfy server needs an access token, `init` stores it in your keychain; it never goes in the Profile. With no Alert channel set, the Alert is printed instead and nothing is marked as Announced.
+Allow 5 to 10 minutes. Version 0.1.1 prints nothing until it is done, so leave it running. The judging uses your own Claude plan: up to 3 requests of 20 listings each, and a few smaller ones. Nothing is sent, and its Profile and database go in a temporary folder, so they never mix with the ones you set up later.
+
+`hackathon-radar run --dry-run` reads the Sources (the global ones, [Devpost](https://devpost.com), [MLH](https://www.mlh.com), [ETHGlobal](https://ethglobal.com/events), the [CASSINI Hackathons](https://www.cassini.eu/hackathons/) and [dev.events](https://dev.events); the Source pack Home's country picks, Europe with [hackathon.be](https://hackathon.be), [hackathonhub.eu](https://hackathonhub.eu) and two Luma calendars, or North America with Luma's San Francisco, New York and Boston calendars; any packs you add; and any ICS calendars you add under `[sources]` in your Profile), merges listings of the same Hackathon from different Sources, keeps the listings that haven't ended and are in your Profile's Countries (which can name regions such as `"Schengen"`, `"European Union"`, `"North America"` or `"US West Coast"`), asks your Agent (Claude Code, Codex or another coding agent) which of them are real Hackathons you're eligible for and which are Travel-funded, stores the results in a local SQLite database, and prints the Alert it would send. A dry run sends nothing and marks nothing as Announced.
+
+Without `--dry-run`, the Alert goes to the Alert channel in your Profile: an iMessage from your own [Photon](docs/setup-guide.md#photon-imessage-alerts) line, or a push through [ntfy](https://ntfy.sh). For ntfy, which needs no account, install the ntfy app, subscribe to a hard-to-guess topic, and give that topic to `hackathon-radar init`. Your first Alert is a Welcome Alert listing the first 6 Hackathons that already Fit; when more Fit, it counts the rest and they are Announced too, and `hackathon-radar report` shows them all (see [Reports and exports](#reports-and-exports)). Later Runs only tell you about Hackathons that newly Fit, each one once, about known ones that newly became Travel-funded, and give a Deadline reminder 3 days before an open Hackathon that Fits closes applications; Travel-funded ones come first, at most 6 per Alert (the rest come in the next one), and nothing is sent when nothing is new. Each entry shows the dates and city, the trip or travel funding, the application status and deadline, and the link. Each Run also has your Agent recheck the deadline, status and travel funding of a few known Hackathons (see `[deadlines]` in the example Profile), including, less often, closed ones that could still reopen (deadline unknown or not passed, not started yet); one that reopens is announced then. If your ntfy server needs an access token, `init` stores it in your keychain; it never goes in the Profile. With no Alert channel set, the Alert is printed instead and nothing is marked as Announced.
 
 Your Profile is a small TOML file with your Home, Countries, currency, Themes, Eligibility, Agent and Alert channel, which `init` writes for you; see [`examples/profile.toml`](examples/profile.toml) for every setting. By default it is read from `~/.config/hackathon-radar/profile.toml` and the database lives at `~/.local/share/hackathon-radar/hackathon-radar.sqlite` (both honour `XDG_CONFIG_HOME` and `XDG_DATA_HOME`). Pass `--profile` and `--db` to use other paths.
 
@@ -213,27 +236,26 @@ How each Hackathon that Fits is labelled with the trip from Home, and how Fares 
 ### Check your setup
 
 ```sh
-hackathon-radar doctor                    # pass --profile and --db as for `run`
-hackathon-radar doctor --offline          # skip the network checks
-hackathon-radar doctor --send-test-alert  # also send one test Alert
-hackathon-radar doctor --json             # machine-readable, for the setup skill
+hackathon-radar doctor
 ```
 
-`doctor` checks everything a Run depends on and says plainly what's wrong and how to fix it. Each check prints `pass`, `warn` or `fail` (or `skip`), a one-line reason and, when there is something to do, a one-line fix. `doctor` exits 0 when nothing failed (warnings are fine) and 1 when a check failed. The setup guide lists [what each check looks at, and the `--json` output](docs/setup-guide.md#what-doctor-checks).
+`doctor` checks everything a Run depends on and says plainly what's wrong and how to fix it. Add `--offline` to skip the network checks, `--send-test-alert` to send one test Alert as well, or `--json` for output a program can read, such as the setup skill. `--profile` and `--db` work as for `run`. Each check prints `pass`, `warn` or `fail` (or `skip`), a one-line reason and, when there is something to do, a one-line fix. `doctor` exits 0 when nothing failed (warnings are fine) and 1 when a check failed. The setup guide lists [what each check looks at, and the `--json` output](docs/setup-guide.md#what-doctor-checks).
 
 ### Schedule
 
 `hackathon-radar schedule install` runs a Run for you every Monday and Thursday at 08:00 local time, or on the days and time in your Profile's optional `[schedule]` section (see [`examples/profile.toml`](examples/profile.toml)). On macOS it installs a launchd agent in `~/Library/LaunchAgents`; on Linux, a systemd user timer in `~/.config/systemd/user`. Each Run appends its output to `~/.local/state/hackathon-radar/run.log` (honouring `XDG_STATE_HOME`).
 
 ```sh
-hackathon-radar schedule install    # pass --profile and --db as for `run`; run it again after changing the schedule
-hackathon-radar schedule status
-hackathon-radar schedule uninstall
+hackathon-radar schedule install
 ```
+
+Run it again after you change the schedule. `--profile` and `--db` work as for `run`. `hackathon-radar schedule status` says whether the schedule is installed, and `hackathon-radar schedule uninstall` removes it.
+
+**If your computer is off at Run time:** a Mac that is asleep starts the Run when it wakes. On a Mac that is shut down or logged out, that Run is skipped and the next one comes on the next scheduled day; `hackathon-radar run` does one by hand if you don't want to wait. On Linux, a missed Run starts once the machine is back on and you are logged in.
 
 launchd and systemd give scheduled jobs only a minimal `PATH`, so `schedule install` saves your shell's `PATH` into the schedule; that is how a Run finds your Agent's CLI (`claude`, `codex`). If your shell has no `PATH`, it falls back to `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` on macOS or `/usr/local/bin:/usr/bin:/bin` on Linux. If you install or move a tool later, run `schedule install` again to refresh it.
 
-The schedule runs the binary you installed it from, so install the binary first (`cargo install --path . --locked`) rather than scheduling a `target/` build. On Linux, systemd only runs user timers while you're logged in unless you enable lingering (`loginctl enable-linger`).
+The schedule runs the binary you installed it from, so [install the binary](#installing-the-binary-yourself) first rather than scheduling a `target/` build. On Linux, systemd only runs user timers while you're logged in unless you enable lingering (`loginctl enable-linger`).
 
 ### The Agent
 
@@ -290,25 +312,27 @@ The agent must print only the JSON answer on stdout and exit with code 0; anythi
 
 Beyond Alerts, you can browse what Fits you. Each command reads the local database (never the network), writes to stdout or to `--out <file>`, takes `--profile` and `--db` as for `run`, and with `--all` also lists the Hackathons that don't Fit (saying why) or are closed.
 
-```sh
-hackathon-radar report                  # Markdown: every Hackathon that Fits, soonest first, "Closing soon" on top
-hackathon-radar report --html --out report.html
-hackathon-radar export ics --out deadlines.ics   # an all-day "Apply: <name>" event on each open deadline, with an alarm [deadlines] reminder_days before
-hackathon-radar export sheet --out hackathons.csv  # the personal tracker's Sheet columns, to import into Google Sheets
-```
+* `hackathon-radar report` prints Markdown: every Hackathon that Fits, soonest first, "Closing soon" on top. `hackathon-radar report --html --out report.html` writes it as a web page.
+* `hackathon-radar export ics --out deadlines.ics` writes a calendar file: an all-day "Apply: <name>" event on each open deadline, with an alarm `[deadlines] reminder_days` before.
+* `hackathon-radar export sheet --out hackathons.csv` writes the personal tracker's Sheet columns, to import into Google Sheets.
 
 The database stays the source of truth: these files are generated from it and never read back (unless you import a Sheet CSV on purpose, below). Re-importing a newer calendar updates its events rather than duplicating them.
 
 ### Coming from a spreadsheet
 
-If you already track hackathons in a Google Sheet laid out like the one `export sheet` writes, bring them in once:
+If you already track hackathons in a Google Sheet laid out like the one `export sheet` writes, bring them in once. Export the Sheet's Hackathons tab as CSV (File > Download > Comma-separated values), then see what would be imported, without writing anything:
 
 ```sh
-hackathon-radar import-sheet hackathons.csv --dry-run   # say what would be imported, write nothing
+hackathon-radar import-sheet hackathons.csv --dry-run
+```
+
+If that looks right, import it:
+
+```sh
 hackathon-radar import-sheet hackathons.csv
 ```
 
-Export the Sheet's Hackathons tab as CSV (File > Download > Comma-separated values). Each row keeps its deadline, status, travel funding, Fare and notes. Rows marked `🔔 notified` count as Announced, so you aren't told about them again; rows marked `OUT OF SCOPE` never Fit. A row that matches a Hackathon already stored is merged into it as a Duplicate listing, and importing the same file twice changes nothing. A CSV from `export sheet` imports too.
+Each row keeps its deadline, status, travel funding, Fare and notes. Rows marked `🔔 notified` count as Announced, so you aren't told about them again; rows marked `OUT OF SCOPE` never Fit. A row that matches a Hackathon already stored is merged into it as a Duplicate listing, and importing the same file twice changes nothing. A CSV from `export sheet` imports too.
 
 ### More in the setup guide
 
@@ -361,9 +385,11 @@ Contributions are welcome. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md), [`do
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
-(cd sidecar/photon && npm ci && npm test)   # the Photon sidecar
-mdsh --frozen                               # the README's generated blocks (cargo install mdsh --locked)
+(cd sidecar/photon && npm ci && npm test)
+mdsh --frozen
 ```
+
+The last two check the Photon sidecar and the README's generated blocks (`cargo install mdsh --locked` installs mdsh).
 
 The [Commands](#commands) block is generated by [mdsh](https://github.com/zimbatm/mdsh): after changing the CLI, run `mdsh` to update it. `tests/readme.rs` runs the binary with each generated block's arguments and fails when the README differs, so `cargo test` catches a stale block even without mdsh.
 
@@ -379,7 +405,7 @@ Tests never touch the network or your keychain: Sources read saved fixtures from
 cargo test --locked --test live -- --ignored
 ```
 
-It drives the built binary with a temporary Profile, database and XDG directories: `init --yes` (Home Brussels, ntfy on a fresh random topic, a test Alert, no schedule) and a check that the test Alert reached ntfy.sh; `doctor --json` with `ok: true`; `run --dry-run`, which must collect Candidates and print a Welcome Alert; a real `run`, whose Alert must reach ntfy.sh and whose Hackathons must be Announced; a second `run --dry-run`, which must list no Announced Hackathon again (except as a Deadline reminder or newly Travel-funded); then `schedule install`, `status` and `uninstall`. It takes about ten minutes, most of it the Agent judging, and prints each step as it goes.
+It drives the built binary with a temporary Profile, database and XDG directories: `init --yes` (Home Brussels, ntfy on a fresh random topic, a test Alert, no schedule) and a check that the test Alert reached ntfy.sh; `doctor --json` with `ok: true`; `run --dry-run`, which must collect Candidates and print a Welcome Alert; a real `run`, whose Alert must reach ntfy.sh and whose Hackathons must be Announced; a second `run --dry-run`, which must list no Announced Hackathon again (except as a Deadline reminder or newly Travel-funded); then `schedule install`, `status` and `uninstall`. It takes 10 to 25 minutes, most of it the Agent judging, and prints each step as it goes.
 
 Without the network or a signed-in `claude`, it says why and passes as skipped. It refuses to start if a hackathon-radar schedule is already installed, because installing its own would replace yours; a drop guard removes the schedule it installs even when a step fails. On macOS the schedule commands get a temporary `HOME`, so even the plist stays in the temporary directory; on Linux the systemd units go in your own unit directory and are removed again. It never writes to your Profile, data or keychain, and leaves nothing behind but a few ntfy messages on its own topic. Runs still read the keychain as any Run does, so a SerpApi key you stored with `init` is used for Fares. The Agent is your real `claude`, so the test uses some of your Claude usage, and Claude Code keeps its usual session history.
 

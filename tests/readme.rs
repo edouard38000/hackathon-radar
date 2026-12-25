@@ -106,17 +106,16 @@ fn a_marker_this_test_cannot_read_fails() {
     generated_blocks("<!-- `$ cargo run -q -- init --help` -->\n```\nx\n```\n");
 }
 
-/// The shell commands in a Markdown text: each `sh` block, without its indentation.
+/// The shell commands in a Markdown text: each `sh` block, also one in a list
+/// or a quote.
 fn shell_blocks(markdown: &str) -> Vec<String> {
     let mut blocks = Vec::new();
-    let mut lines = markdown.lines();
+    let mut lines = markdown
+        .lines()
+        .map(|l| l.trim_start_matches([' ', '>']).trim_end());
     while let Some(line) = lines.next() {
-        if line.trim() == "```sh" {
-            let block: Vec<&str> = lines
-                .by_ref()
-                .map(str::trim)
-                .take_while(|l| *l != "```")
-                .collect();
+        if line == "```sh" {
+            let block: Vec<&str> = lines.by_ref().take_while(|l| *l != "```").collect();
             blocks.push(block.join("\n"));
         }
     }

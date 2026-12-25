@@ -243,7 +243,7 @@ impl Default for AgentSettings {
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
     #[error(
-        "no Profile at {}; create one (see examples/profile.toml) or pass --profile <PATH>",
+        "no Profile at {}; run `hackathon-radar init` to create it, or pass --profile <PATH>",
         path.display()
     )]
     NotFound { path: PathBuf },
