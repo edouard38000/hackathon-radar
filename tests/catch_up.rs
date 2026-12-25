@@ -17,7 +17,7 @@ fn a_login_soon_after_the_last_run_does_nothing() {
     let path = |name: &str| tmp.path().join(name);
     std::fs::write(
         path("profile.toml"),
-        "countries = [\"Belgium\"]\n\n[home]\ncity = \"Brussels\"\n",
+        "countries = [\"Belgium\"]\n\n[home]\ncity = \"Brussels\"\nairports = [\"BRU\"]\n",
     )
     .unwrap();
     let last = RunRecord {

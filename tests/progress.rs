@@ -43,11 +43,12 @@ fn a_first_run_says_each_source_it_reads_and_each_question_to_the_agent() {
         .with_estimate("Munich", Some(6.4), Some("MUC"))
         .with_fare_estimate("MUC", Some(120), Some("BRU"));
     let sources = [
+        // Not Devpost: its listings don't say the event days, so no flight is priced.
         source(
-            "devpost",
+            "dev.events",
             Ok(vec![
-                listing("devpost", "Brussels Hack", "Brussels", "Belgium"),
-                listing("devpost", "Munich Jam", "Munich", "Germany"),
+                listing("dev.events", "Brussels Hack", "Brussels", "Belgium"),
+                listing("dev.events", "Munich Jam", "Munich", "Germany"),
             ]),
         ),
         source("mlh", Err("fetching https://mlh.example/: host not found")),
@@ -60,7 +61,7 @@ fn a_first_run_says_each_source_it_reads_and_each_question_to_the_agent() {
         *harness.progress.borrow(),
         [
             "Reading 3 Sources.",
-            "  1 of 3: devpost, 2 listings",
+            "  1 of 3: dev.events, 2 listings",
             "  2 of 3: mlh could not be read; the Run goes on without it",
             "  3 of 3: hackathon.be answered, but has no listings",
             "Asking the Agent to judge 2 listings (request 1 of at most 3). This can take several minutes.",
