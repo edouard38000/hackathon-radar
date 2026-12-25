@@ -52,8 +52,7 @@ pub struct Composed {
     /// those counted in "+ X more" wait for the next Alert. Listing an entry
     /// for an already Announced Hackathon changes nothing.
     pub announces: Vec<Candidate>,
-    /// The Deadline reminders it lists, with their deadlines; those counted in
-    /// "+ X more" stay due for the next Alert.
+    /// The Deadline reminders that are due, with their deadlines. All of them are listed.
     pub reminds: Vec<(Candidate, NaiveDate)>,
     /// The listed Hackathons it announces as newly Travel-funded (in a Welcome
     /// Alert, also those it announces); the rest wait for the next Alert.
@@ -116,7 +115,8 @@ pub enum AlertKind {
     New,
 }
 
-/// An Alert lists at most this many Hackathons and counts the rest, so it stays readable on a phone.
+/// An Alert lists at most this many Hackathons and counts the rest, so it stays readable on a
+/// phone. Only Deadline reminders can take it past this, when more of them are due.
 pub const MAX_ENTRIES: usize = 6;
 
 /// Composes the Alert for Hackathons that newly Fit, about which nothing else
@@ -129,20 +129,26 @@ pub fn compose(hackathons: &[Candidate], kind: AlertKind) -> Option<Composed> {
 }
 
 /// Composes the Alert for these entries, or `None` when there are none.
-/// Travel-funded Hackathons come first, then the rest soonest first; at most
-/// [`MAX_ENTRIES`] are listed and the rest counted in "+ X more".
+/// Travel-funded Hackathons come first, then the rest soonest first. At most
+/// [`MAX_ENTRIES`] are listed and the rest counted in "+ X more", but every due
+/// Deadline reminder is listed: the next Alert would be too late for it.
 pub fn compose_entries(mut entries: Vec<Entry>, kind: AlertKind) -> Option<Composed> {
     if entries.is_empty() {
         return None;
     }
-    entries.sort_by(|a, b| {
+    let in_order = |a: &Entry, b: &Entry| {
         (!a.is_funded(), a.hackathon.start, &a.hackathon.name).cmp(&(
             !b.is_funded(),
             b.hackathon.start,
             &b.hackathon.name,
         ))
-    });
-    let shown = entries.len().min(MAX_ENTRIES);
+    };
+    entries.sort_by(in_order);
+    // The Deadline reminders take their places first, then the others in order.
+    entries.sort_by_key(|e| e.reminder_days_left.is_none());
+    let reminders = entries.partition_point(|e| e.reminder_days_left.is_some());
+    let shown = entries.len().min(MAX_ENTRIES.max(reminders));
+    entries[..shown].sort_by(in_order);
     let listed = &entries[..shown];
     // What an Alert tells: what it lists, and in a Welcome Alert also every
     // Hackathon it announces, listed or counted.

@@ -28,10 +28,11 @@ mod text;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use chrono::{Days, TimeZone, Utc};
+use chrono::{Datelike, Days, NaiveDate, TimeZone, Utc, Weekday};
 use ephyra::prelude::*;
 use hackathon_radar::agent::TravelFunded;
 use hackathon_radar::candidate::Candidate;
+use hackathon_radar::deadlines::reminder_is_due;
 use hackathon_radar::export::ics::{calendar, escape, fold};
 use hackathon_radar::export::sheet::{row, sheet};
 use hackathon_radar::fares::{FareQuery, FoundFare, Priced};
@@ -414,7 +415,9 @@ const TRIP_LABELS: &[Option<&str>] = &[
     Some("no practical flight (train ~10h)"),
     Some("no practical train or flight"),
 ];
-/// Fare slots as `report.rs` and `fares.rs` write them.
+/// Fare slots as `report.rs` and `fares.rs` write them. "price not found" is only in
+/// `parse_fare`'s own test, because a longer list here changes the rows that the counterexamples
+/// saved in `.ephyra/regressions/` stand for.
 const FARE_SLOTS: &[Option<&str>] = &[
     None,
     Some("travel paid"),
@@ -661,6 +664,57 @@ fn fare_round_trip(fare: StoredFare) -> TestResult {
 #[ephyra::test(config = props(300), gen = stored_fares(gens::int(1u32..=u32::MAX - 1).boxed()))]
 fn exported_fares_read_back(fare: StoredFare) -> TestResult {
     fare_round_trip(fare)
+}
+
+// ---------------------------------------------------------------- Deadline reminders
+
+/// A Profile's schedule days and `reminder_days`, how many days after [`base_day`] a Hackathon
+/// becomes known, and how many days later it closes.
+type ReminderInput = (Vec<Weekday>, u32, u64, u64);
+
+fn reminder_inputs() -> BoxGen<ReminderInput> {
+    use Weekday::{Fri, Mon, Sat, Sun, Thu, Tue, Wed};
+    (
+        gens::vec(gens::pick_from(vec![Mon, Tue, Wed, Thu, Fri, Sat, Sun])).len(1..=7),
+        gens::int(0u32..=10),
+        gens::int(0u64..=6),
+        gens::int(0u64..=30),
+    )
+        .boxed()
+}
+
+/// Whatever days Runs happen on, a Deadline reminder goes out on the last Run that is at least
+/// `reminder_days` before the deadline. For a Hackathon that becomes known too late for that, it
+/// goes out on the first Run there is.
+#[ephyra::test(config = props(1000), gen = reminder_inputs())]
+fn a_reminder_goes_out_on_the_last_run_that_is_early_enough(input: ReminderInput) -> TestResult {
+    let (days, reminder_days, known, closes) = input;
+    let mut profile = profile();
+    profile.schedule.days = days;
+    profile.deadlines.reminder_days = reminder_days;
+    let known = base_day() + Days::new(known);
+    let deadline = known + Days::new(closes);
+    let runs: Vec<NaiveDate> = known
+        .iter_days()
+        .take_while(|day| *day <= deadline)
+        .filter(|day| profile.schedule.days.contains(&day.weekday()))
+        .collect();
+
+    let ahead = |run: &NaiveDate| (deadline - *run).num_days();
+    let early_enough = runs
+        .iter()
+        .rfind(|run| ahead(run) >= i64::from(reminder_days));
+    let expected = early_enough.or(runs.first());
+    classify(runs.is_empty(), "no Run before the deadline");
+    classify(early_enough.is_some(), "a Run early enough");
+
+    let sent = runs
+        .iter()
+        .find(|run| reminder_is_due(&profile, deadline, **run));
+    TestResult::check(
+        sent == expected,
+        format!("sent on {sent:?} instead of {expected:?}, for {deadline}"),
+    )
 }
 
 // ---------------------------------------------------------------- 5. matching

@@ -37,7 +37,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{Days, NaiveDate};
+use chrono::{Datelike, Days, NaiveDate};
 
 use crate::agent::{self, Agent, ApplicationStatus, JudgeRequest, Judgement};
 use crate::alert::Entry;
@@ -223,20 +223,32 @@ pub fn known(store: &Store) -> anyhow::Result<Vec<Known>> {
 /// What an Alert owes the person, from what is stored.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Due {
-    /// Open Hackathons that Fit whose deadline is at most the Profile's
-    /// `reminder_days` away and whose reminder for that deadline hasn't gone out.
+    /// Open Hackathons that Fit, whose Deadline reminder can't wait for the
+    /// next Run ([`reminder_is_due`]) and hasn't gone out for that deadline.
     pub reminders: Vec<Known>,
     /// Known Hackathons that became Travel-funded, Fit, and aren't closed,
     /// that no Alert has announced as such yet.
     pub newly_funded: Vec<Known>,
 }
 
+/// Whether the Deadline reminder for `deadline` is due on `today`'s Run: when
+/// waiting for the next scheduled Run would leave fewer than the Profile's
+/// `reminder_days`. So it goes out that many days ahead or, when no Run falls
+/// on that day, on the last Run before it.
+pub fn reminder_is_due(profile: &Profile, deadline: NaiveDate, today: NaiveDate) -> bool {
+    let next_run = (1..7)
+        .map(|days| today + Days::new(days))
+        .find(|day| profile.schedule.days.contains(&day.weekday()))
+        .unwrap_or(today + Days::new(7));
+    let left_by_then = (deadline - next_run).num_days();
+    today <= deadline && left_by_then < i64::from(profile.deadlines.reminder_days)
+}
+
 /// Decides what is due from the store and today's date alone, whatever this
 /// Run's Agent did. A Deadline reminder is due once per Hackathon and deadline,
-/// on the first Run within `reminder_days` of it; a deadline that moves gets its
-/// own reminder.
+/// on the first Run on which [`reminder_is_due`]; a deadline that moves gets
+/// its own reminder.
 pub fn due(store: &Store, profile: &Profile, today: NaiveDate) -> anyhow::Result<Due> {
-    let reminder_days = i64::from(profile.deadlines.reminder_days);
     let funded: Vec<ListingKey> = store
         .newly_funded()?
         .into_iter()
@@ -251,16 +263,14 @@ pub fn due(store: &Store, profile: &Profile, today: NaiveDate) -> anyhow::Result
         {
             continue;
         }
-        if let Some(deadline) = k.judgement.deadline {
-            let days_left = (deadline - today).num_days();
-            if status.is_open()
-                && (0..=reminder_days).contains(&days_left)
-                && store
-                    .reminded_on(&k.hackathon.source, &k.hackathon.source_key, deadline)?
-                    .is_none()
-            {
-                due.reminders.push(k.clone());
-            }
+        if let Some(deadline) = k.judgement.deadline
+            && status.is_open()
+            && reminder_is_due(profile, deadline, today)
+            && store
+                .reminded_on(&k.hackathon.source, &k.hackathon.source_key, deadline)?
+                .is_none()
+        {
+            due.reminders.push(k.clone());
         }
         if funded.contains(&key_of(&k.hackathon)) {
             due.newly_funded.push(k);
