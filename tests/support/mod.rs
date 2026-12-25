@@ -695,6 +695,8 @@ pub struct Harness {
     pub agent: FakeAgent,
     /// The Fare lookup, standing in for a SerpApi key; `None` means no key.
     pub fares: Option<FakeFares>,
+    /// What the Runs said while they went on, in order.
+    pub progress: RefCell<Vec<String>>,
     _dir: TempDir,
 }
 
@@ -708,6 +710,7 @@ impl Harness {
             channel: RecordingChannel::default(),
             agent: FakeAgent::approving(),
             fares: None,
+            progress: RefCell::default(),
             _dir: dir,
         }
     }
@@ -737,6 +740,7 @@ impl Harness {
                 channel: &mut self.channel,
                 agent: &self.agent,
                 fares: self.fares.as_ref().map(|f| f as &dyn FareLookup),
+                progress: &|line| self.progress.borrow_mut().push(line.to_owned()),
             },
             options,
         )
@@ -760,6 +764,7 @@ impl Harness {
                 channel: &mut self.channel,
                 agent,
                 fares: self.fares.as_ref().map(|f| f as &dyn FareLookup),
+                progress: &|line| self.progress.borrow_mut().push(line.to_owned()),
             },
             options,
         )
@@ -792,6 +797,7 @@ impl Harness {
                 channel,
                 agent: &self.agent,
                 fares: self.fares.as_ref().map(|f| f as &dyn FareLookup),
+                progress: &|line| self.progress.borrow_mut().push(line.to_owned()),
             },
             options,
         )

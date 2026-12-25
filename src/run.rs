@@ -28,6 +28,8 @@ pub struct RunDeps<'a> {
     /// Looks up Fares on the person's SerpApi key; `None` without a key, when
     /// the Agent estimates Unverified fares instead.
     pub fares: Option<&'a dyn FareLookup>,
+    /// Told what the Run is doing, one line at a time, as it goes on.
+    pub progress: &'a dyn Fn(&str),
 }
 
 #[derive(Debug, Clone, Copy, Default)]

@@ -273,6 +273,7 @@ fn filled_store(profile: Profile) -> Harness {
             channel: &mut harness.channel,
             agent: &harness.agent,
             fares: None,
+            progress: &|_| {},
         },
         LIVE_RUN,
     )

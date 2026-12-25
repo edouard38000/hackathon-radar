@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -174,6 +175,7 @@ fn run_command(args: RunArgs) -> anyhow::Result<ExitCode> {
             channel: channel.as_mut(),
             agent: agent.as_ref(),
             fares: serpapi.as_ref().map(|s| s as &dyn FareLookup),
+            progress: &print_progress,
         },
         RunOptions {
             dry_run: args.dry_run,
@@ -268,6 +270,12 @@ fn run_command(args: RunArgs) -> anyhow::Result<ExitCode> {
         }
         None => ExitCode::SUCCESS,
     })
+}
+
+/// Prints what a Run is doing on stderr, so stdout holds only its results. A
+/// line that can't be printed never stops the Run.
+fn print_progress(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 /// The Sources a Run reads: the global ones, the Source packs (from Home and
