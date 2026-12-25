@@ -282,6 +282,16 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_is_not_toml_never_shows_a_calendars_whole_address() {
+        let text = "[sources]\nics = [\"https://calendar.example.org/SECRET/basic.ics]\n";
+        let error = ProfileDocument::parse(text, Path::new(PATH))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("https://calendar.example.org"), "{error}");
+        assert!(!error.contains("SECRET"), "{error}");
+    }
+
+    #[test]
     fn editing_keeps_comments_other_keys_and_unchanged_values() {
         let text = "# My notes\ncountries = [\"Belgium\"]  # for now\n\n[home]\n# where I live\n\
                     city = \"Lyon\"\nairports = [ \"LYS\" ]\n\n[deadlines]\nreminder_days = 5\n";

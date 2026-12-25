@@ -1446,4 +1446,31 @@ mod tests {
             "{error}"
         );
     }
+
+    /// Every command prints these, so a scheduled Run writes them in its log.
+    #[test]
+    fn a_mistake_in_a_calendar_never_shows_its_whole_address() {
+        for (ics, why) in [
+            (
+                // Apple gives its shared calendars like this.
+                "[\"webcal://calendar.example.org/SECRET/basic.ics\"]",
+                "is not a link; give the calendar's https:// address",
+            ),
+            (
+                "\"https://me:SECRET@calendar.example.org/basic.ics?key=SECRET\"",
+                "expected a sequence",
+            ),
+            (
+                "[\"https://calendar.example.org/SECRET/basic.ics]",
+                "ics = [",
+            ),
+        ] {
+            let error = parse(&format!("{HOME}[sources]\nics = {ics}\n"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("calendar.example.org"), "{error}");
+            assert!(error.contains(why), "{error}");
+            assert!(!error.contains("SECRET"), "{error}");
+        }
+    }
 }

@@ -13,6 +13,7 @@ use std::process::Command;
 const BINARY: &str = env!("CARGO_BIN_EXE_hackathon-radar");
 const README: &str = include_str!("../README.md");
 const SETUP_GUIDE: &str = include_str!("../docs/setup-guide.md");
+const CONTRIBUTING: &str = include_str!("../CONTRIBUTING.md");
 const MARKER_START: &str = "<!-- `$ cargo run --quiet -- ";
 const MARKER_END: &str = "` -->";
 
@@ -205,7 +206,11 @@ const ONE_PER_BLOCK: &[&[&str]] = &[
 
 #[test]
 fn every_command_block_can_be_pasted_whole() {
-    for (file, text) in [("README.md", README), ("docs/setup-guide.md", SETUP_GUIDE)] {
+    for (file, text) in [
+        ("README.md", README),
+        ("docs/setup-guide.md", SETUP_GUIDE),
+        ("CONTRIBUTING.md", CONTRIBUTING),
+    ] {
         for block in shell_blocks(text) {
             // zsh, the shell on macOS, takes a typed or pasted `# comment` as
             // more arguments, so the command it follows fails.

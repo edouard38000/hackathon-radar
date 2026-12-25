@@ -36,6 +36,8 @@ const NTFY_TOPIC: &str = "radar-doctor-secret-topic-77";
 const PRIVATE_CALENDAR: &str =
     "https://calendar.example.org/private-0f9a8b7c6d5e/basic.ics?token=CAL-SECRET-42";
 const SHELL_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin";
+/// The agent that makes up for missed Runs, in the LaunchAgents folder.
+const CATCH_UP_PLIST: &str = "io.github.edouard38000.hackathon-radar.catch-up.plist";
 
 fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 11, 13, 9, 0, 0).unwrap()
@@ -317,6 +319,11 @@ impl World {
                 std::fs::write(
                     launchd::plist_path(agents_dir),
                     launchd::render_plist(&job).unwrap(),
+                )
+                .unwrap();
+                std::fs::write(
+                    agents_dir.join(CATCH_UP_PLIST),
+                    launchd::render_catch_up_plist(&job).unwrap(),
                 )
                 .unwrap();
             }
@@ -601,6 +608,15 @@ fn no_secret_value_ever_appears_in_the_output() {
     world.network.down = vec!["calendar.example.org".into()];
     world.send_test_alert = true;
     check(&world.run());
+
+    // The calendar given as one address rather than a list, so the Profile doesn't load.
+    let mut mistaken = World::healthy();
+    mistaken.profile = Some(format!(
+        "{PHOTON_PROFILE}\n[sources]\nics = \"{PRIVATE_CALENDAR}\"\n"
+    ));
+    let report = mistaken.run();
+    assert_eq!(status_of(&report, "profile"), Status::Fail);
+    check(&report);
 
     // The same with the keychain needing approval and the file too open.
     world.keychain.needs_approval = vec!["photon-project-secret"];
@@ -1146,11 +1162,49 @@ fn a_schedule_path_missing_the_agent_fails() {
     assert_eq!(status_of(&report, "agent.program"), Status::Pass);
 }
 
+/// Version 0.1.1 installed only the plist that starts Runs on time.
+#[test]
+fn a_mac_schedule_without_the_catch_up_agent_warns() {
+    let mut world = World::healthy();
+    assert!(!has(&world.run(), "schedule.catch-up"));
+
+    std::fs::remove_file(world.path("LaunchAgents").join(CATCH_UP_PLIST)).unwrap();
+    let report = world.run();
+    let check = find(&report, "schedule.catch-up");
+
+    assert_eq!(check.status, Status::Warn);
+    assert!(check.fix.as_deref().unwrap().contains("schedule install"));
+    assert_eq!(status_of(&report, "schedule.installed"), Status::Pass);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_schedule_running_a_cargo_build_output_says_how_to_install_as_the_readme_does() {
+    let mut world = World::healthy();
+    let build = world.path("target/release/hackathon-radar");
+    std::fs::create_dir_all(build.parent().unwrap()).unwrap();
+    std::fs::rename(world.binary(), &build).unwrap();
+    std::os::unix::fs::symlink(&build, world.binary()).unwrap();
+    let mut job = world.job();
+    job.binary = build;
+    world.install_schedule(job);
+    let report = world.run();
+    let check = find(&report, "schedule.binary");
+
+    assert_eq!(check.status, Status::Warn);
+    assert!(check.reason.contains("cargo clean"), "{}", check.reason);
+    let readme = "(`cargo install hackathon-radar --locked`, or a release archive)";
+    assert!(include_str!("../README.md").contains(readme));
+    assert!(check.fix.as_deref().unwrap().contains(readme));
+}
+
 #[test]
 fn systemd_warns_without_linger() {
     let mut world = World::healthy();
     world.use_systemd();
     let report = world.run();
+    // systemd makes up for missed Runs by itself.
+    assert!(!has(&report, "schedule.catch-up"));
     assert_eq!(status_of(&report, "schedule.installed"), Status::Pass);
     assert_eq!(status_of(&report, "schedule.binary"), Status::Pass);
     assert_eq!(status_of(&report, "schedule.path"), Status::Pass);
