@@ -15,6 +15,11 @@
 //! Agent can tell whether it is Travel-funded; it Fits only once judged so.
 //! The same rule lets a Travel-funded flight skip the Flight budget.
 //!
+//! Many listings name only a venue, which doesn't say the country
+//! ([`crate::sources::devpost`]). Nobody can tell whether one is in Countries,
+//! so it counts as outside them: the Travel-funded rule lets it through to the
+//! Agent, and without that rule it is left out and counted ([`country_unknown`]).
+//!
 //! Themes (ticket 24, ADR 0010) need judgement, so the Agent answers them as
 //! part of judging; [`fits_themes`] applies its answer.
 
@@ -26,8 +31,8 @@ use crate::profile::Profile;
 use crate::sources::places;
 
 /// Keeps the Candidates that pass every data-only rule: not over yet, and in
-/// one of the Profile's Countries, or anywhere when the Travel-funded rule
-/// allows. A Candidate whose country is unknown is left out.
+/// one of the Profile's Countries, or anywhere, even in an unknown country,
+/// when the Travel-funded rule allows.
 pub fn apply(candidates: Vec<Candidate>, profile: &Profile, today: NaiveDate) -> Vec<Candidate> {
     candidates
         .into_iter()
@@ -37,13 +42,39 @@ pub fn apply(candidates: Vec<Candidate>, profile: &Profile, today: NaiveDate) ->
 
 fn passes(candidate: &Candidate, profile: &Profile, today: NaiveDate) -> bool {
     candidate.end >= today
-        && candidate.country.is_some()
         && (in_countries(candidate, profile) || profile.travel.travel_funded_anywhere)
 }
 
+/// How many of `candidates` [`apply`] leaves out because their country is
+/// unknown: none under the Travel-funded rule. One that is already over doesn't
+/// count, as it is left out anyway.
+pub fn country_unknown(candidates: &[Candidate], profile: &Profile, today: NaiveDate) -> usize {
+    if profile.travel.travel_funded_anywhere {
+        return 0;
+    }
+    candidates
+        .iter()
+        .filter(|c| c.country.is_none() && c.end >= today)
+        .count()
+}
+
+/// The line a Run prints about the listings [`country_unknown`] counted, such
+/// as `3 listings left out because their country is unknown.`; `None` when it
+/// counted none.
+pub fn country_unknown_line(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 listing left out because its country is unknown.".to_owned()),
+        n => Some(format!(
+            "{n} listings left out because their country is unknown."
+        )),
+    }
+}
+
 /// Whether the Candidate is in one of the Profile's Countries, with regions
-/// expanded. A US Candidate whose state is unknown is only in Countries when
-/// they include the whole United States, not just some states.
+/// expanded; never when its country is unknown. A US Candidate whose state is
+/// unknown is only in Countries when they include the whole United States, not
+/// just some states.
 pub fn in_countries(candidate: &Candidate, profile: &Profile) -> bool {
     candidate.country.as_deref().is_some_and(|country| {
         let state = places::us_state(candidate.city.as_deref(), candidate.location.as_deref());

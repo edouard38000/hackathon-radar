@@ -41,6 +41,8 @@ pub struct RunOptions {
 pub struct RunOutcome {
     /// How many Candidates the Sources returned, before any rule.
     pub collected: usize,
+    /// How many were left out because their country is unknown ([`rules::country_unknown`]).
+    pub country_unknown: usize,
     /// The Hackathons that Fit, as stored.
     pub fitting: Vec<Candidate>,
     /// Sources that couldn't be read this time; the Run carries on without them.
@@ -143,6 +145,7 @@ fn run_steps(
 
     // From here on, the Run works on Hackathons: one Candidate per merged group of listings.
     let merged = matching::merge(deps.agent, deps.profile, deps.store, candidates, today)?;
+    let country_unknown = rules::country_unknown(&merged.hackathons, deps.profile, today);
     let passed = rules::apply(merged.hackathons, deps.profile, today);
     let judged = judging::judge(deps.agent, deps.profile, deps.store, passed, today)?;
     // An Agent that just failed to judge isn't asked for travel or Fare estimates too.
@@ -235,6 +238,7 @@ fn run_steps(
 
     let outcome = RunOutcome {
         collected,
+        country_unknown,
         fitting,
         failed_sources,
         alert,

@@ -5,6 +5,7 @@ mod support;
 use hackathon_radar::agent::TravelFunded;
 use hackathon_radar::candidate::Candidate;
 use hackathon_radar::report::{self, Scope};
+use hackathon_radar::rules;
 use support::*;
 
 const ALERT_ON_9_NOV_2026: &str = "\
@@ -182,9 +183,10 @@ fn under_the_travel_funded_rule_a_listing_with_no_known_country_fits_when_travel
         ]),
     };
 
-    harness.run(&[Box::new(source)], date(2026, 11, 9), LIVE_RUN);
+    let outcome = harness.run(&[Box::new(source)], date(2026, 11, 9), LIVE_RUN);
 
     // Only the Agent can tell whether travel is paid, so it is asked about both.
+    assert_eq!(outcome.country_unknown, 0, "none is left out");
     assert_eq!(
         *harness.agent.asked.borrow(),
         [["Columbia Hack", "Rice Hack"]]
@@ -216,6 +218,41 @@ Status unknown · deadline unknown"
             (Some("Rice Hall".into()), Some("country unknown")),
         ]
     );
+}
+
+#[test]
+fn without_the_rule_the_run_counts_the_listings_left_out_for_an_unknown_country() {
+    let mut harness = Harness::new(profile(&["Belgium"]));
+    let source = FakeSource {
+        name: "fake".into(),
+        result: Ok(vec![
+            candidate("Ghent Hack", Some("Belgium")),
+            candidate("Delft Hack", Some("Netherlands")),
+            candidate("Somewhere Hack", None),
+            at_venue("Rice Hack", "Rice Hall"),
+            Candidate {
+                start: date(2026, 11, 7),
+                end: date(2026, 11, 8),
+                ..at_venue("Past Hack", "Town Hall")
+            },
+        ]),
+    };
+
+    let outcome = harness.run(&[Box::new(source)], date(2026, 11, 9), DRY_RUN);
+
+    assert_eq!(*harness.agent.asked.borrow(), [["Ghent Hack"]]);
+    // Not Delft Hack, whose country is known, nor Past Hack, which is over.
+    assert_eq!(outcome.country_unknown, 2);
+    let line = |count| rules::country_unknown_line(count);
+    assert_eq!(
+        line(outcome.country_unknown).as_deref(),
+        Some("2 listings left out because their country is unknown.")
+    );
+    assert_eq!(
+        line(1).as_deref(),
+        Some("1 listing left out because its country is unknown.")
+    );
+    assert_eq!(line(0), None);
 }
 
 #[test]

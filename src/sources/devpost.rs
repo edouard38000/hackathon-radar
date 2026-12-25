@@ -7,7 +7,8 @@
 //! or its code, a known city (North American ones included), a trailing
 //! country, or one of those named inside it (`University of Calgary`). A venue
 //! that names none of them, such as a bare building name, leaves the country
-//! unknown, and Countries then leaves the listing out.
+//! unknown. The listing then only counts when its travel is paid
+//! ([`crate::rules`]).
 //!
 //! Known limitation: Devpost only gives a submission period, not the event's
 //! days. For an in-person event that period usually spans the event, but it

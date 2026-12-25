@@ -87,14 +87,18 @@ impl Listed {
         (days >= 0 && !self.is_closed()).then_some(days)
     }
 
-    /// `Munich, Germany`, or whichever of the two is known.
+    /// `Munich, Germany`, or whichever of the two is known; with neither, the
+    /// venue as the listing wrote it.
     pub fn place(&self) -> Option<String> {
         let parts: Vec<&str> = [&self.hackathon.city, &self.hackathon.country]
             .into_iter()
             .flatten()
             .map(String::as_str)
             .collect();
-        (!parts.is_empty()).then(|| parts.join(", "))
+        if parts.is_empty() {
+            return self.hackathon.location.clone();
+        }
+        Some(parts.join(", "))
     }
 
     /// `5–6 Dec 2026`, or `Submission period 1 Nov – 6 Dec 2026` for a
