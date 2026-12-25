@@ -1,5 +1,6 @@
 //! Property tests with Ephyra (#64): the deadline calendar and the Sheet export read back what
-//! they wrote, the calendar reader takes any feed, and the Duplicate listing rules behave.
+//! they wrote, the calendar reader takes any feed, the Duplicate listing rules behave, and the
+//! Eligibility facts kept with a judgement change only when an answer does.
 //!
 //! The defaults below keep CI fast. A longer local run:
 //! `EPHYRA_TESTS=5000 EPHYRA_BUDGET_MS=60000 cargo test --test props`.
@@ -36,6 +37,7 @@ use hackathon_radar::export::ics::{calendar, escape, fold};
 use hackathon_radar::export::sheet::{row, sheet};
 use hackathon_radar::fares::{FareQuery, FoundFare, Priced};
 use hackathon_radar::ics::parse_events;
+use hackathon_radar::judging::eligibility_asked;
 use hackathon_radar::matching::compare::{
     compare, name_similarity, name_similarity_in, normalise_link,
 };
@@ -855,4 +857,59 @@ fn check_groups(
         ));
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------- 6. Eligibility facts
+
+/// The Eligibility facts a Profile gives the Agent: Home's city, student, nationalities, age.
+type Facts = (&'static str, Option<bool>, Vec<&'static str>, Option<u32>);
+
+/// Few enough answers that two sets of facts often share some of them.
+fn facts() -> BoxGen<Facts> {
+    (
+        gens::pick_from(vec!["Brussels", "São Paulo"]),
+        gens::option(gens::bool()),
+        gens::vec(gens::pick_from(vec!["Belgian", "French", "Côte d'Ivoire"])).len(0..=3),
+        gens::option(gens::int(17u32..=18)),
+    )
+        .boxed()
+}
+
+fn profile_with(facts: &Facts) -> Profile {
+    let (city, student, nationalities, age) = facts;
+    let mut profile = profile();
+    profile.home.city = (*city).to_owned();
+    profile.eligibility.student = *student;
+    profile.eligibility.nationalities = nationalities.iter().map(|n| (*n).to_owned()).collect();
+    profile.eligibility.age = *age;
+    profile
+}
+
+/// The text a judgement keeps of the Eligibility facts changes when an answer does, so a refusal
+/// is judged again. It doesn't when the person only writes the same answers another way:
+/// nationalities in another order or twice, in another letter case, or with spaces around them.
+#[ephyra::test(config = props(500), gen = (facts(), facts(), gens::bool()))]
+fn eligibility_facts_change_only_when_an_answer_does(input: (Facts, Facts, bool)) -> TestResult {
+    let (before, after, same) = input;
+    let after = if same { before.clone() } else { after };
+    let set = |facts: &Facts| facts.2.iter().copied().collect::<HashSet<_>>();
+    let unchanged =
+        (before.0, before.1, set(&before), before.3) == (after.0, after.1, set(&after), after.3);
+    classify(unchanged, "the same answers");
+
+    let mut rewritten = profile_with(&after);
+    let other_way = |text: &String| format!(" {}\t", flip_ascii(text));
+    rewritten.home.city = other_way(&rewritten.home.city);
+    let nationalities = &mut rewritten.eligibility.nationalities;
+    nationalities.extend(nationalities.first().cloned());
+    *nationalities = nationalities.iter().rev().map(other_way).collect();
+
+    let (was, now) = (
+        eligibility_asked(&profile_with(&before)),
+        eligibility_asked(&rewritten),
+    );
+    TestResult::check(
+        (was == now) == unchanged,
+        format!("{was} before, {now} after"),
+    )
 }
