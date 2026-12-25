@@ -10,6 +10,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Nothing here reads debug info, and without it the tests build faster and the cache is smaller.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   check:
