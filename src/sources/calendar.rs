@@ -30,9 +30,23 @@ impl<H: HttpGet> Source for IcsCalendar<H> {
         NAME
     }
 
+    fn label(&self) -> String {
+        format!("your calendar on {}", host(&self.url))
+    }
+
     fn fetch(&self) -> anyhow::Result<Vec<Candidate>> {
         Ok(parse(NAME, &self.http.get_text(&self.url)?))
     }
+}
+
+/// The host of a calendar's URL, which is all that is shown of the person's
+/// own calendars: the rest can be private.
+pub fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = &rest[..end];
+    // Leave out any user:password@ before the host.
+    host.rsplit_once('@').map_or(host, |(_, host)| host)
 }
 
 /// Every event of a calendar with a name and a start date, as Candidates of `source`.
@@ -143,6 +157,18 @@ fn geo(event: &ics::Event) -> Option<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_host_of_a_calendar_is_shown() {
+        assert_eq!(
+            host("https://calendar.google.com/calendar/ical/private-abc/basic.ics"),
+            "calendar.google.com"
+        );
+        assert_eq!(
+            host("https://me:secret@cal.example.org/x.ics"),
+            "cal.example.org"
+        );
+    }
 
     #[test]
     fn links_and_addresses_come_out_of_descriptions() {

@@ -17,6 +17,7 @@ use crate::store::{RunCounts, RunRecord, Store};
 use crate::travel;
 
 pub mod failure;
+mod progress;
 
 pub struct RunDeps<'a> {
     pub profile: &'a Profile,
@@ -103,7 +104,22 @@ pub struct SourceFailure {
 }
 
 /// Runs once and, unless it's a dry run, records it in the Run history.
-pub fn run(mut deps: RunDeps<'_>, options: RunOptions) -> anyhow::Result<RunOutcome> {
+pub fn run(deps: RunDeps<'_>, options: RunOptions) -> anyhow::Result<RunOutcome> {
+    let agent = progress::Narrated::new(
+        deps.agent,
+        deps.progress,
+        deps.profile.agent.judging_requests_per_run,
+    );
+    let mut deps = RunDeps {
+        profile: deps.profile,
+        sources: deps.sources,
+        clock: deps.clock,
+        store: deps.store,
+        channel: deps.channel,
+        agent: &agent,
+        fares: deps.fares,
+        progress: deps.progress,
+    };
     let started_at = deps.clock.now();
     let result = run_steps(&mut deps, options, started_at);
     if let Err(error) = &result
@@ -132,8 +148,15 @@ fn run_steps(
 
     let mut candidates = Vec::new();
     let mut failed_sources = Vec::new();
-    for source in deps.sources {
-        match source.fetch() {
+    let total = deps.sources.len();
+    (deps.progress)(&format!("Reading {}.", progress::count(total, "Source")));
+    for (nth, source) in (1..).zip(deps.sources) {
+        let fetched = source.fetch();
+        (deps.progress)(&format!(
+            "  {nth} of {total}: {}",
+            progress::source_line(&source.label(), &fetched, today)
+        ));
+        match fetched {
             Ok(found) => candidates.extend(found),
             Err(error) => failed_sources.push(SourceFailure {
                 source: source.name().to_owned(),

@@ -20,6 +20,12 @@ pub trait Source {
     /// A short, stable name, stored with each Candidate.
     fn name(&self) -> &str;
 
+    /// What the person sees while a Run reads it: its name, or for a calendar,
+    /// which one it is.
+    fn label(&self) -> String {
+        self.name().to_owned()
+    }
+
     /// Collects the Source's current listings as Candidates.
     fn fetch(&self) -> anyhow::Result<Vec<Candidate>>;
 }
