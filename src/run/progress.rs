@@ -53,7 +53,9 @@ impl<'a> Narrated<'a> {
         }
     }
 
-    /// What `request` asks, to go after "Asking the Agent".
+    /// What `request` asks, to go after "Asking the Agent". Each kind of question
+    /// has a schema of its own, except a recheck: that is a judging request with
+    /// a note.
     fn question(&self, request: &JudgeRequest<'_>) -> String {
         let sent = request.candidates.len();
         match request.schema {
