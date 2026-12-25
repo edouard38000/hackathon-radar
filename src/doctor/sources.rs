@@ -5,11 +5,11 @@
 use chrono::NaiveDate;
 
 use super::{Check, Section, fetch_error};
-use crate::http::HttpGet;
+use crate::http::{self, HttpGet};
 use crate::profile::Profile;
 use crate::sources::packs::{self, SourceSpec};
 use crate::sources::{
-    calendar, cassini, dev_events, devpost, ethglobal, hackathon_be, hackathonhub, luma, mlh,
+    cassini, dev_events, devpost, ethglobal, hackathon_be, hackathonhub, luma, mlh,
 };
 
 const S: Section = Section::Sources;
@@ -64,7 +64,7 @@ fn probes(profile: &Profile, today: NaiveDate) -> Vec<Probe> {
                     ics_count += 1;
                     Probe {
                         id: format!("source.ics.{ics_count}"),
-                        name: format!("Your calendar on {}", calendar::host(&url)),
+                        name: format!("Your calendar on {}", http::host(&url)),
                         url,
                         own: true,
                     }

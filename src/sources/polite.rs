@@ -2,21 +2,28 @@
 //! a pause between requests to the same host, and `robots.txt` respected.
 //!
 //! One [`PoliteHttp`] is made per Run and shared by its Sources, so each host's
-//! `robots.txt` is read at most once per Run.
+//! `robots.txt` is read at most once per Run, and the Run's first request can
+//! wait for the network ([`PoliteHttp::waiting_for_the_network`]).
 //!
 //! [`HttpClient`]: crate::http::HttpClient
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::http::HttpGet;
+use crate::http::{HttpGet, host, nothing_answered};
 
 /// The product token `robots.txt` groups are matched against.
 pub const ROBOTS_AGENT: &str = "hackathon-radar";
 
 /// The default pause between two requests to the same host.
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How long a Run's first request goes on trying while nothing answers.
+const NETWORK_WAIT: Duration = Duration::from_secs(120);
+
+/// The pause between those tries.
+const NETWORK_RETRY: Duration = Duration::from_secs(5);
 
 /// The URL was not fetched because the host's `robots.txt` disallows it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -27,6 +34,7 @@ pub struct Disallowed {
 
 type Now = Box<dyn Fn() -> Instant>;
 type Sleep = Box<dyn Fn(Duration)>;
+type Say = Box<dyn Fn(&str)>;
 
 /// Wraps an [`HttpGet`] to fetch politely.
 pub struct PoliteHttp<H> {
@@ -35,6 +43,8 @@ pub struct PoliteHttp<H> {
     check_robots: bool,
     now: Now,
     sleep: Sleep,
+    /// Taken by the first request, the only one that waits for the network.
+    say_waiting: Cell<Option<Say>>,
     robots: RefCell<HashMap<String, Robots>>,
     last_request: RefCell<HashMap<String, Instant>>,
 }
@@ -57,6 +67,7 @@ impl<H: HttpGet> PoliteHttp<H> {
             check_robots: true,
             now,
             sleep,
+            say_waiting: Cell::new(None),
             robots: RefCell::new(HashMap::new()),
             last_request: RefCell::new(HashMap::new()),
         }
@@ -70,6 +81,35 @@ impl<H: HttpGet> PoliteHttp<H> {
         self
     }
 
+    /// For a Run, which often starts as the computer wakes or the person logs
+    /// in, seconds before the network is back: while nothing answers the first
+    /// request, it is tried again for up to [`NETWORK_WAIT`], after telling
+    /// `say` once. Every later request gets one try, so a Run without a network
+    /// waits only once.
+    pub fn waiting_for_the_network(mut self, say: impl Fn(&str) + 'static) -> Self {
+        self.say_waiting = Cell::new(Some(Box::new(say)));
+        self
+    }
+
+    fn fetch(&self, url: &str) -> anyhow::Result<String> {
+        let mut result = self.inner.get_text(url);
+        if let Some(say) = self.say_waiting.take()
+            && result.as_ref().is_err_and(nothing_answered)
+        {
+            say(&format!(
+                "Can't reach {} yet; trying again for up to {} minutes.",
+                host(url),
+                NETWORK_WAIT.as_secs() / 60
+            ));
+            let give_up = (self.now)() + NETWORK_WAIT;
+            while result.as_ref().is_err_and(nothing_answered) && (self.now)() < give_up {
+                (self.sleep)(NETWORK_RETRY);
+                result = self.inner.get_text(url);
+            }
+        }
+        result
+    }
+
     /// Fetches with the pause, without consulting `robots.txt`.
     fn paced_get(&self, origin: &str, url: &str) -> anyhow::Result<String> {
         let last = self.last_request.borrow().get(origin).copied();
@@ -79,7 +119,7 @@ impl<H: HttpGet> PoliteHttp<H> {
                 (self.sleep)(self.interval - waited);
             }
         }
-        let result = self.inner.get_text(url);
+        let result = self.fetch(url);
         self.last_request
             .borrow_mut()
             .insert(origin.to_owned(), (self.now)());

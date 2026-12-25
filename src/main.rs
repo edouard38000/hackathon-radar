@@ -280,13 +280,16 @@ fn print_progress(line: &str) {
 
 /// The Sources a Run reads: the global ones, the Source packs (from Home and
 /// the Profile) and the person's own calendars, all fetching politely through
-/// one client so each site's robots.txt is read once per Run.
+/// one client so each site's robots.txt is read once per Run. The Run's first
+/// request goes to a global Source, so that client waits for the network.
 fn sources(profile: &Profile, store: &Store) -> anyhow::Result<Vec<Box<dyn Source>>> {
     let plan = packs::plan(profile);
     Ok(packs::build(
         &plan,
         packs::Fetching {
-            http: Rc::new(PoliteHttp::new(HttpClient::new())),
+            http: Rc::new(
+                PoliteHttp::new(HttpClient::new()).waiting_for_the_network(print_progress),
+            ),
             // The person's own calendars are fetched for them, like a calendar app would.
             own_calendars: Rc::new(PoliteHttp::new(HttpClient::new()).ignoring_robots()),
             today: SystemClock.today(),
