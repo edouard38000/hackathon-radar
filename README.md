@@ -251,13 +251,11 @@ hackathon-radar schedule install
 
 Run it again after you change the schedule. `--profile` and `--db` work as for `run`. `hackathon-radar schedule status` says whether the schedule is installed, and `hackathon-radar schedule uninstall` removes it.
 
-**If your computer is off at Run time:** a Mac that is asleep starts the Run when it wakes. On a Mac that is shut down or logged out, that Run is skipped and the next one comes on the next scheduled day; `hackathon-radar run` does one by hand if you don't want to wait. On Linux, a missed Run starts once the machine is back on and you are logged in.
+**If your computer is off at Run time:** a Mac that is asleep starts the Run when it wakes. On a Mac that was shut down or logged out, a Run starts when you log in, if the last one is older than the longest gap in your schedule (4 days for Monday and Thursday). A Run that starts before the network is back waits for it, for up to 2 minutes. Version 0.1.1 doesn't do this yet: there that Run is skipped, and `hackathon-radar run` does one by hand. Once you have a newer version, run `schedule install` again to get it. On Linux, a missed Run starts once the machine is back on and you are logged in.
 
 launchd and systemd give scheduled jobs only a minimal `PATH`, so `schedule install` saves your shell's `PATH` into the schedule; that is how a Run finds your Agent's CLI (`claude`, `codex`). If your shell has no `PATH`, it falls back to `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` on macOS or `/usr/local/bin:/usr/bin:/bin` on Linux. If you install or move a tool later, run `schedule install` again to refresh it.
 
 The schedule runs the binary you installed it from, so [install the binary](#installing-the-binary-yourself) first rather than scheduling a `target/` build. On Linux, systemd only runs user timers while you're logged in unless you enable lingering (`loginctl enable-linger`).
-
-From the release after 0.1.1, a Mac makes up for a Run it missed while it was off: when you log in, a Run starts if the last one is older than the longest gap in your schedule (4 days for Monday and Thursday). Run `schedule install` again after you update. A Run that starts before the network is back waits for it, for up to 2 minutes.
 
 ### The Agent
 

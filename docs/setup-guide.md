@@ -222,11 +222,9 @@ hackathon-radar schedule status
 hackathon-radar doctor --json
 ```
 
-The default is Monday and Thursday at 08:00 local time. To change it, edit the Profile's `[schedule]` section using [the example Profile](https://github.com/edouard38000/hackathon-radar/blob/main/examples/profile.toml), then run `schedule install` again. macOS uses launchd; Linux uses a systemd user timer. On Linux, enable lingering with `loginctl enable-linger` if you want the timer to run while logged out. A Mac that is asleep at Run time starts the Run when it wakes; on one that is shut down or logged out, that Run is skipped and the next one comes on the next scheduled day (`hackathon-radar run` does one by hand). On Linux, a missed Run starts once the timer is active again.
+The default is Monday and Thursday at 08:00 local time. To change it, edit the Profile's `[schedule]` section using [the example Profile](https://github.com/edouard38000/hackathon-radar/blob/main/examples/profile.toml), then run `schedule install` again. macOS uses launchd; Linux uses a systemd user timer. On Linux, enable lingering with `loginctl enable-linger` if you want the timer to run while logged out. A Mac that is asleep at Run time starts the Run when it wakes; one that was shut down or logged out makes up for it when you log in ([how, and from which version](https://github.com/edouard38000/hackathon-radar#schedule)). On Linux, a missed Run starts once the timer is active again.
 
 `doctor` exits 1 when a check fails, and its JSON names a reason and fix for each check. It checks Sources over the network but never asks an Agent to judge anything. `--offline` skips network checks. It sends no Alert unless you explicitly pass `--send-test-alert`; only retry a test after fixing a delivery problem. `hackathon-radar run --dry-run` previews the Alert without sending or marking Hackathons as Announced, but does use your Agent and Sources.
-
-From the release after 0.1.1, a Mac makes up for a Run it missed while it was off: when you log in, a Run starts if the last one is older than the longest gap in your schedule (4 days for Monday and Thursday). Run `schedule install` again after you update. A Run that starts before the network is back waits for it, for up to 2 minutes.
 
 ### What doctor checks
 
