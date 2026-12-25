@@ -619,6 +619,28 @@ impl Default for Schedule {
     }
 }
 
+impl Schedule {
+    /// The most days between two scheduled Runs, going round the week.
+    pub fn longest_gap_days(&self) -> i64 {
+        let mut days: Vec<i64> = self
+            .days
+            .iter()
+            .map(|d| i64::from(d.num_days_from_monday()))
+            .collect();
+        days.sort_unstable();
+        days.dedup();
+        match days.as_slice() {
+            [] | [_] => 7,
+            _ => days
+                .iter()
+                .zip(days.iter().cycle().skip(1))
+                .map(|(a, b)| (b - a).rem_euclid(7))
+                .max()
+                .unwrap_or(7),
+        }
+    }
+}
+
 impl fmt::Display for Schedule {
     /// Such as "every Monday and Thursday at 08:00".
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -699,6 +721,21 @@ mod tests {
 
     fn parse(text: &str) -> Result<Profile, ProfileError> {
         Profile::from_toml(text, Path::new("profile.toml"))
+    }
+
+    #[test]
+    fn the_longest_gap_goes_round_the_week() {
+        use Weekday::{Fri, Mon, Sat, Sun, Thu, Tue, Wed};
+        let gap = |days: &[Weekday]| {
+            Schedule {
+                days: days.to_vec(),
+                ..Schedule::default()
+            }
+            .longest_gap_days()
+        };
+        assert_eq!(gap(&[Mon, Thu]), 4);
+        assert_eq!(gap(&[Sun]), 7);
+        assert_eq!(gap(&[Mon, Tue, Wed, Thu, Fri, Sat, Sun]), 1);
     }
 
     #[test]

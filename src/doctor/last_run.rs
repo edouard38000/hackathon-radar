@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, Duration, Utc, Weekday};
+use chrono::{DateTime, Duration, Utc};
 
 use super::{Check, Section, error_line};
 use crate::profile::Schedule;
@@ -82,7 +82,7 @@ pub(super) fn check(
     if cx.installed == Some(false) {
         return;
     }
-    let gap = longest_gap_days(&cx.schedule);
+    let gap = cx.schedule.longest_gap_days();
     let limit = Duration::days(2 * gap);
     let age = cx.now - run.finished_at;
     checks.push(if age > limit {
@@ -113,26 +113,6 @@ pub(super) fn check(
             ),
         )
     });
-}
-
-/// The most days between two scheduled Runs, going round the week.
-fn longest_gap_days(schedule: &Schedule) -> i64 {
-    let mut days: Vec<i64> = schedule
-        .days
-        .iter()
-        .map(|d: &Weekday| i64::from(d.num_days_from_monday()))
-        .collect();
-    days.sort_unstable();
-    days.dedup();
-    match days.as_slice() {
-        [] | [_] => 7,
-        _ => days
-            .iter()
-            .zip(days.iter().cycle().skip(1))
-            .map(|(a, b)| (b - a).rem_euclid(7))
-            .max()
-            .unwrap_or(7),
-    }
 }
 
 /// "3 days ago", "5 hours ago", "just now".
@@ -169,32 +149,6 @@ fn ago(age: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveTime;
-
-    fn on(days: &[Weekday]) -> Schedule {
-        Schedule {
-            days: days.to_vec(),
-            time: NaiveTime::from_hms_opt(8, 0, 0).unwrap(),
-        }
-    }
-
-    #[test]
-    fn the_longest_gap_goes_round_the_week() {
-        assert_eq!(longest_gap_days(&on(&[Weekday::Mon, Weekday::Thu])), 4);
-        assert_eq!(longest_gap_days(&on(&[Weekday::Sun])), 7);
-        assert_eq!(
-            longest_gap_days(&on(&[
-                Weekday::Mon,
-                Weekday::Tue,
-                Weekday::Wed,
-                Weekday::Thu,
-                Weekday::Fri,
-                Weekday::Sat,
-                Weekday::Sun
-            ])),
-            1
-        );
-    }
 
     #[test]
     fn ages_read_naturally() {
