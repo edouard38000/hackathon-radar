@@ -885,6 +885,11 @@ fn profile_with(facts: &Facts) -> Profile {
     profile
 }
 
+/// The same answer in the other letter case, with spaces around it.
+fn other_way(answer: &str) -> String {
+    format!(" {}\t", flip_ascii(answer))
+}
+
 /// The text a judgement keeps of the Eligibility facts changes when an answer does, so a refusal
 /// is judged again. It doesn't when the person only writes the same answers another way:
 /// nationalities in another order or twice, in another letter case, or with spaces around them.
@@ -898,11 +903,10 @@ fn eligibility_facts_change_only_when_an_answer_does(input: (Facts, Facts, bool)
     classify(unchanged, "the same answers");
 
     let mut rewritten = profile_with(&after);
-    let other_way = |text: &String| format!(" {}\t", flip_ascii(text));
     rewritten.home.city = other_way(&rewritten.home.city);
     let nationalities = &mut rewritten.eligibility.nationalities;
     nationalities.extend(nationalities.first().cloned());
-    *nationalities = nationalities.iter().rev().map(other_way).collect();
+    *nationalities = nationalities.iter().rev().map(|n| other_way(n)).collect();
 
     let (was, now) = (
         eligibility_asked(&profile_with(&before)),
