@@ -868,3 +868,36 @@ fn a_run_after_the_import_announces_only_what_the_sheet_never_notified() {
         (sheet_import::SOURCE, Some(date(2026, 11, 9)))
     );
 }
+
+#[test]
+fn a_hackathon_the_sheet_ruled_out_is_never_judged_again() {
+    let mut harness = Harness::new(tracker_profile());
+    sheet_import::import(
+        &mut harness.store,
+        &harness.profile,
+        &sheet(),
+        today(),
+        false,
+    )
+    .unwrap();
+    let source = FakeSource {
+        name: "fake".into(),
+        result: Ok(vec![collected(
+            "Ghent Pitch Night",
+            date(2026, 11, 19),
+            date(2026, 11, 19),
+            "Ghent",
+            "Belgium",
+            "https://ghentpitch.example",
+        )]),
+    };
+
+    let outcome = harness.run(&[Box::new(source)], date(2026, 11, 9), LIVE_RUN);
+
+    assert_eq!(
+        harness.agent.requests(),
+        0,
+        "the person ruled it out themselves"
+    );
+    assert!(outcome.fitting.is_empty(), "{:?}", outcome.fitting);
+}

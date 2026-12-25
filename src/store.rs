@@ -1104,6 +1104,14 @@ mod tests {
             ("b", Some(day))
         );
         assert_eq!(store.judgement("b", "k").unwrap(), Some(judgement));
+        assert!(
+            store
+                .judgements()
+                .unwrap()
+                .iter()
+                .all(|j| j.eligibility_asked.as_deref() == Some("facts")),
+            "the judgement keeps the facts it was made with"
+        );
         assert_eq!(store.listings_of("b", "k").unwrap().len(), 2);
         assert!(
             store
@@ -1247,6 +1255,58 @@ mod tests {
         let judgement = store.judgement("s", "k").unwrap().unwrap();
         assert_eq!(judgement.theme, None);
         assert_eq!(judgement.status, ApplicationStatus::Open);
+    }
+
+    #[test]
+    fn a_database_at_schema_9_keeps_its_judgements_with_unknown_eligibility_facts() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("schema-9.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for migration in &MIGRATIONS[..9] {
+                conn.execute_batch(migration).unwrap();
+            }
+            conn.pragma_update(None, "user_version", 9).unwrap();
+            conn.execute_batch(
+                "INSERT INTO judgements (source, source_key, name, is_hackathon, eligible,
+                                         eligibility_restriction, travel_funded, reason, agent,
+                                         instructions_version, judged_on, application_deadline,
+                                         application_status, theme_fit, theme, themes_asked)
+                 VALUES ('s', 'k', 'Old Hack', 1, 0, 'Students only', 'none', 'Students.',
+                         'claude-code', '0.1.1', '2026-12-01', '2026-12-20', 'open',
+                         'on_theme', 'climate', '[\"climate\"]');",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+
+        assert_eq!(
+            store.judgements().unwrap(),
+            [StoredJudgement {
+                source: "s".into(),
+                source_key: "k".into(),
+                name: "Old Hack".into(),
+                judgement: Judgement {
+                    is_hackathon: true,
+                    eligible: false,
+                    eligibility_restriction: Some("Students only".into()),
+                    travel_funded: TravelFunded::None,
+                    travel_detail: None,
+                    deadline: NaiveDate::from_ymd_opt(2026, 12, 20),
+                    status: ApplicationStatus::Open,
+                    reason: "Students.".into(),
+                    theme: Some(ThemeAnswer {
+                        asked: vec!["climate".into()],
+                        fit: ThemeFit::OnTheme("climate".into()),
+                    }),
+                },
+                agent: "claude-code".into(),
+                instructions_version: "0.1.1".into(),
+                judged_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+                eligibility_asked: None,
+            }]
+        );
     }
 
     #[test]
