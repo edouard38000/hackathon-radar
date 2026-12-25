@@ -26,7 +26,10 @@
 //! over budget simply isn't announced again; no retraction is sent. Inside the
 //! horizon, a flight with no Fare yet (the per-Run cap was reached, or the
 //! lookup failed) is held back from Alerts, not dropped, until it has one,
-//! usually a Run or two later. The Fare fills
+//! usually a Run or two later. When the lookup works but finds no price, the
+//! flight isn't held back: the next lookup is a refresh interval away, too long
+//! for its application deadline. It Fits, and its entry says the price wasn't
+//! found. The Fare fills
 //! the Alert entry's Fare slot ([`Priced::fill`]). A listing whose dates are a
 //! submission period (Devpost) has no reliable travel dates, so it gets no
 //! Fare and the budget leaves it unchecked. Without a Flight budget in the
@@ -110,6 +113,8 @@ pub enum FareCheck {
     Priced { fare: Fare, within_budget: bool },
     /// Inside the horizon with no Fare yet: held back from Alerts until it has one.
     Waiting,
+    /// The lookup worked but found no price: Fits, and is looked up again after the refresh interval.
+    PriceNotFound,
     /// Starts beyond the horizon: Fits for now, with no Fare and no budget check yet.
     Later,
 }
@@ -176,11 +181,13 @@ impl Priced {
 
     /// The Fare as an Alert entry shows it after the Trip: `~€185`,
     /// `~€185 (unverified)`, `~€96 from CRL` when the cheapest flight leaves
-    /// from another Home airport than the one the Trip label names, or
-    /// [`LATER`] beyond the horizon.
+    /// from another Home airport than the one the Trip label names,
+    /// [`PRICE_NOT_FOUND`], or [`LATER`] beyond the horizon.
     pub fn fare_text(&self, hackathon: &Candidate) -> Option<String> {
-        if let Some(FareCheck::Later) = self.check(hackathon) {
-            return Some(LATER.to_owned());
+        match self.check(hackathon) {
+            Some(FareCheck::Later) => return Some(LATER.to_owned()),
+            Some(FareCheck::PriceNotFound) => return Some(PRICE_NOT_FOUND.to_owned()),
+            _ => {}
         }
         let Some(FareCheck::Priced {
             fare:
@@ -217,6 +224,9 @@ impl Priced {
 
 /// The Fare slot of a flight beyond the horizon.
 pub const LATER: &str = "fare checked closer to the date";
+
+/// The Fare slot of a flight whose lookup found no price.
+pub const PRICE_NOT_FOUND: &str = "price not found";
 
 /// Settles the Fare of each flight Trip in `fitting`, first looking up the
 /// Fares that are missing or due for a refresh, within the per-Run cap: through
@@ -402,14 +412,17 @@ fn settle(
     )))
 }
 
-/// The stored Fare's verdict, or waiting when there is no price yet.
+/// The stored Fare's verdict, or waiting when it hasn't been looked up yet.
 fn stored_check(store: &Store, query: &FareQuery, budget: u32) -> anyhow::Result<FareCheck> {
-    Ok(match store.fare(query)? {
-        Some(fare) if fare.price.is_some() => FareCheck::Priced {
-            within_budget: fare.price.is_some_and(|p| p <= budget),
+    let Some(fare) = store.fare(query)? else {
+        return Ok(FareCheck::Waiting);
+    };
+    Ok(match fare.price {
+        Some(price) => FareCheck::Priced {
+            within_budget: price <= budget,
             fare,
         },
-        _ => FareCheck::Waiting,
+        None => FareCheck::PriceNotFound,
     })
 }
 

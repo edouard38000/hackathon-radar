@@ -421,7 +421,7 @@ pub enum FareCell {
         verified: Option<bool>,
     },
     /// An export's slot for a flight with no price: travel paid, a fare not
-    /// looked up yet, or one checked closer to the date.
+    /// looked up yet, a price not found, or one checked closer to the date.
     NoPrice,
 }
 
@@ -431,6 +431,7 @@ pub fn parse_fare(text: &str) -> Option<FareCell> {
     if [
         crate::report::TRAVEL_PAID,
         crate::report::FARE_PENDING,
+        crate::fares::PRICE_NOT_FOUND,
         crate::fares::LATER,
     ]
     .iter()
