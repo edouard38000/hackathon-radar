@@ -315,7 +315,7 @@ fn cassini_never_gives_a_new_edition_the_dates_or_cities_of_the_last_one() {
 
 #[test]
 fn cassini_finds_an_edition_that_was_stored_with_the_last_ones_dates() {
-    let mut harness = Harness::new(profile(&["Bulgaria"]));
+    let mut harness = Harness::new(support::profile(&["Bulgaria"]));
     let mut run = |cities: Vec<Candidate>, today| {
         let source = FakeSource {
             name: cassini::NAME.into(),
