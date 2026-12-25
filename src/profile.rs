@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use chrono::{NaiveTime, Weekday};
+use chrono::{NaiveDateTime, NaiveTime, Weekday};
 use serde::Deserialize;
 
 use crate::agent::command::CommandTemplate;
@@ -639,6 +639,10 @@ impl Schedule {
                 .unwrap_or(7),
         }
     }
+
+    pub fn catch_up_due(&self, _last: NaiveDateTime, _now: NaiveDateTime) -> bool {
+        false
+    }
 }
 
 impl fmt::Display for Schedule {
@@ -736,6 +740,44 @@ mod tests {
         assert_eq!(gap(&[Mon, Thu]), 4);
         assert_eq!(gap(&[Sun]), 7);
         assert_eq!(gap(&[Mon, Tue, Wed, Thu, Fri, Sat, Sun]), 1);
+    }
+
+    /// Mondays and Thursdays at 08:00, so at most 4 days apart. In December
+    /// 2026 those are the 21st, 24th and 28th.
+    #[test]
+    fn a_run_is_made_up_once_the_last_one_is_older_than_the_longest_gap() {
+        let at = |day, hour, minute| {
+            chrono::NaiveDate::from_ymd_opt(2026, 12, day)
+                .and_then(|day| day.and_hms_opt(hour, minute, 0))
+                .unwrap()
+        };
+        for (last, now, due, why) in [
+            (at(21, 8, 0), at(24, 9, 0), false, "missed, but 3 days old"),
+            (at(21, 8, 0), at(25, 8, 0), false, "exactly 4 days old"),
+            (at(21, 8, 0), at(25, 8, 1), true, "older than 4 days"),
+            (at(24, 8, 0), at(28, 9, 0), true, "Monday's was missed"),
+            (at(14, 8, 0), at(28, 6, 59), true, "the next is far enough"),
+            (
+                at(14, 8, 0),
+                at(28, 7, 0),
+                false,
+                "the next is an hour away",
+            ),
+            (at(14, 8, 0), at(28, 8, 0), false, "the next starts now"),
+        ] {
+            let schedule = Schedule::default();
+            assert_eq!(
+                schedule.catch_up_due(last, now),
+                due,
+                "{why}: {last}, {now}"
+            );
+        }
+        // Tomorrow's Run counts too.
+        let after_midnight = Schedule {
+            time: NaiveTime::from_hms_opt(0, 30, 0).unwrap(),
+            ..Schedule::default()
+        };
+        assert!(!after_midnight.catch_up_due(at(14, 0, 30), at(27, 23, 45)));
     }
 
     #[test]

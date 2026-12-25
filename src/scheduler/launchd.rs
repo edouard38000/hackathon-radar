@@ -8,12 +8,13 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use chrono::{Timelike as _, Weekday};
+use chrono::{DateTime, Local, Timelike as _, Utc, Weekday};
 
 use super::{
     CommandRunner, Installed, LABEL, ScheduledRun, Status, Uninstalled, remove_file, run_checked,
     succeeds, write_file,
 };
+use crate::profile::Schedule;
 
 pub fn plist_path(agents_dir: &Path) -> PathBuf {
     agents_dir.join(format!("{LABEL}.plist"))
@@ -63,6 +64,19 @@ pub fn render_plist(job: &ScheduledRun) -> anyhow::Result<String> {
     );
     out.push_str("</dict>\n</plist>\n");
     Ok(out)
+}
+
+pub fn render_catch_up_plist(_job: &ScheduledRun) -> anyhow::Result<String> {
+    anyhow::bail!("not written yet")
+}
+
+pub fn catch_up_due(
+    _agents_dir: &Path,
+    _schedule: &Schedule,
+    _last_run: Option<DateTime<Utc>>,
+    _now: DateTime<Local>,
+) -> bool {
+    false
 }
 
 /// The command line and `PATH` of a plist [`render_plist`] wrote, or `None`
