@@ -212,7 +212,9 @@ fn fare_slot(priced: &Priced, hackathon: &Candidate) -> Option<String> {
     match priced.check(hackathon)? {
         FareCheck::TravelPaid(_) => Some(TRAVEL_PAID.to_owned()),
         FareCheck::Waiting => Some(FARE_PENDING.to_owned()),
-        FareCheck::Priced { .. } | FareCheck::Later => priced.fare_text(hackathon),
+        FareCheck::Priced { .. } | FareCheck::PriceNotFound | FareCheck::Later => {
+            priced.fare_text(hackathon)
+        }
     }
 }
 

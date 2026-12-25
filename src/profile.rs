@@ -243,7 +243,7 @@ impl Default for AgentSettings {
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
     #[error(
-        "no Profile at {}; create one (see examples/profile.toml) or pass --profile <PATH>",
+        "no Profile at {}; run `hackathon-radar init` to create it, or pass --profile <PATH>",
         path.display()
     )]
     NotFound { path: PathBuf },
@@ -1072,6 +1072,7 @@ mod tests {
         let err = Profile::load(Path::new("/nonexistent/profile.toml")).unwrap_err();
         assert!(matches!(err, ProfileError::NotFound { .. }));
         assert!(err.to_string().contains("--profile"), "{err}");
+        assert!(err.to_string().contains("`hackathon-radar init`"), "{err}");
     }
 
     const HOME: &str = "countries = [\"Belgium\"]\n[home]\ncity = \"Lyon\"\nairports = [\"LYS\"]\n";

@@ -1,6 +1,6 @@
 # Setup guide
 
-hackathon-radar runs on your own macOS or Linux machine, using your own Agent and Alert channel. It is for personal use only: each Source's terms apply, and collected data must not be redistributed. The usual starting point is to open the repo in Claude Code or Codex and say "set me up"; the [setup skill](https://github.com/edouard38000/hackathon-radar/blob/main/.claude/skills/setup-hackathon-radar/SKILL.md) drives the same `init` and `doctor` commands described here.
+hackathon-radar runs on your own macOS or Linux machine, using your own Agent and Alert channel. It is for personal use only: each Source's terms apply, and collected data must not be redistributed. The usual starting point is to clone the repo, start `claude` (or `codex`) in its folder and say "set me up"; the [setup skill](https://github.com/edouard38000/hackathon-radar/blob/main/.claude/skills/setup-hackathon-radar/SKILL.md) drives the same `init` and `doctor` commands described here.
 
 ## Install options
 
@@ -60,7 +60,7 @@ Keep the checkout at the same path while using its sidecar, or copy the sidecar 
 
 ## Agent options
 
-**Claude Code is the default and recommended Agent.** Install it separately, put `claude` on PATH and run `claude` yourself to sign in with your subscription or API account. `init` detects the installed Agent and lets you choose it.
+**Claude Code is the default and recommended Agent.** [Install it separately](https://code.claude.com/docs/en/quickstart), put `claude` on PATH and run `claude` yourself to sign in with your subscription or API account. The Claude desktop app alone isn't enough: it doesn't install the `claude` command, which every Run uses. `init` detects the installed Agent and lets you choose it.
 
 **Codex is experimental.** Install and sign in through its own CLI. Choosing it during setup requires `--agent codex --experimental`. Its read-only lockdown has not been verified against a real Codex CLI. If Codex ignored one of the settings, it could retain a shell that reads your whole disk while reading arbitrary web pages. Only opt in if you accept that warning; Runs also print an experimental warning. Using Codex to drive the setup skill does not require choosing it as the Agent for Runs.
 
@@ -80,7 +80,7 @@ Setup ends when the test Alert actually arrives on your phone. A successful send
 
 ### Setting up by hand
 
-Without a coding agent, install the binary (`cargo install --path . --locked` from this checkout) and run:
+Without a coding agent, install the binary (see [Install options](#install-options)) and run:
 
 ```sh
 hackathon-radar init
@@ -109,7 +109,7 @@ Coding agents (and scripts) drive `init` with flags: each one answers its questi
 
 ```sh
 printf '%s\n' "$SERPAPI_KEY" | hackathon-radar init --yes \
-  --home-city Brussels --countries "Belgium, France, Schengen" \
+  --home-city "Brussels" --countries "Belgium, France, Schengen" \
   --flight-budget 200 --themes "AI agents, climate" \
   --agent claude-code --serpapi-key-stdin \
   --alert-channel ntfy --ntfy-topic hackathon-radar-k3f9q2m8x1zt
@@ -206,7 +206,7 @@ The Agent estimates the fastest train journey from Home and the nearest airport 
 
 ## Fares and the Flight budget
 
-Set `travel.flight_budget` in your Profile (the most you'd pay for a return flight, in your Profile's `currency`, by default that of Home's country, or EUR) and each flight within your Countries is checked against it: it Fits only when its Fare, the cheapest return economy flight for one adult from any of your Home airports, leaving the day before the Hackathon starts and coming back the day after it ends, is at or under the budget. Under the Travel-funded rule (`travel.travel_funded_anywhere = true`), a Travel-funded Hackathon skips the budget, as it skips Countries; without the rule, its flight is checked against the budget like any other. The Alert entry shows the Fare after the trip, `fly BRU→MUC · ~€185`, `fly BRU→MUC · ~€96 from CRL` when another Home airport is cheaper, or `fly BRU→MUC · ~€185 (unverified)`; a Travel-funded entry shows its funding instead. A flight starting further away than `fares.horizon_weeks` (10) isn't held back: it Fits and is announced with `fare checked closer to the date`, so its application deadline can't pass while it waits, and the budget decides it once it is inside the horizon. If it then turns out over budget, it simply isn't announced again; no retraction is sent. Inside the horizon, a flight that has no Fare yet (the per-Run cap was reached, or the lookup failed) is held back from Alerts, Deadline reminders included, not dropped, until it has one, usually a Run or two later. Devpost listings give a submission period rather than the event's days, so they get no Fare and the budget leaves them unchecked. Without a Flight budget, Fares aren't looked up and flights stay in scope.
+Set `travel.flight_budget` in your Profile (the most you'd pay for a return flight, in your Profile's `currency`, by default that of Home's country, or EUR) and each flight within your Countries is checked against it: it Fits only when its Fare, the cheapest return economy flight for one adult from any of your Home airports, leaving the day before the Hackathon starts and coming back the day after it ends, is at or under the budget. Under the Travel-funded rule (`travel.travel_funded_anywhere = true`), a Travel-funded Hackathon skips the budget, as it skips Countries; without the rule, its flight is checked against the budget like any other. The Alert entry shows the Fare after the trip, `fly BRU→MUC · ~€185`, `fly BRU→MUC · ~€96 from CRL` when another Home airport is cheaper, or `fly BRU→MUC · ~€185 (unverified)`; a Travel-funded entry shows its funding instead. A flight starting further away than `fares.horizon_weeks` (10) isn't held back: it Fits and is announced with `fare checked closer to the date`, so its application deadline can't pass while it waits, and the budget decides it once it is inside the horizon. If it then turns out over budget, it simply isn't announced again; no retraction is sent. Inside the horizon, a flight that has no Fare yet (the per-Run cap was reached, or the lookup failed) is held back from Alerts, Deadline reminders included, not dropped, until it has one, usually a Run or two later. When the lookup works but finds no price, the Hackathon is announced with `price not found`, and its Fare is looked up again after `fares.refresh_days` (14). Devpost listings give a submission period rather than the event's days, so they get no Fare and the budget leaves them unchecked. Without a Flight budget, Fares aren't looked up and flights stay in scope.
 
 Fares come from Google Flights through [SerpApi](https://serpapi.com/google-flights-api), on your own key, which `init` stores in your keychain (it is never stored in the Profile and never printed; `SERPAPI_API_KEY` in the environment overrides it). Its free plan allows 250 searches a month, so a Run only looks up Fares for flights to Hackathons that Fit, aren't exempt from the budget by the Travel-funded rule, haven't started and start within `fares.horizon_weeks` (10); keeps each Fare for `fares.refresh_days` (14) before looking it up again; and makes at most `fares.lookups_per_run` lookups (10), soonest Hackathon first. Every Home airport goes into one search, so each Fare costs one search. At the defaults, two Runs a week use at most about 87 searches a month.
 
@@ -222,7 +222,7 @@ hackathon-radar schedule status
 hackathon-radar doctor --json
 ```
 
-The default is Monday and Thursday at 08:00 local time. To change it, edit the Profile's `[schedule]` section using [the example Profile](https://github.com/edouard38000/hackathon-radar/blob/main/examples/profile.toml), then run `schedule install` again. macOS uses launchd; Linux uses a systemd user timer. On Linux, enable lingering with `loginctl enable-linger` if you want the timer to run while logged out.
+The default is Monday and Thursday at 08:00 local time. To change it, edit the Profile's `[schedule]` section using [the example Profile](https://github.com/edouard38000/hackathon-radar/blob/main/examples/profile.toml), then run `schedule install` again. macOS uses launchd; Linux uses a systemd user timer. On Linux, enable lingering with `loginctl enable-linger` if you want the timer to run while logged out. A Mac that is asleep at Run time starts the Run when it wakes; on one that is shut down or logged out, that Run is skipped and the next one comes on the next scheduled day (`hackathon-radar run` does one by hand). On Linux, a missed Run starts once the timer is active again.
 
 `doctor` exits 1 when a check fails, and its JSON names a reason and fix for each check. It checks Sources over the network but never asks an Agent to judge anything. `--offline` skips network checks. It sends no Alert unless you explicitly pass `--send-test-alert`; only retry a test after fixing a delivery problem. `hackathon-radar run --dry-run` previews the Alert without sending or marking Hackathons as Announced, but does use your Agent and Sources.
 
@@ -231,11 +231,10 @@ From the release after 0.1.1, a Mac makes up for a Run it missed while it was of
 ### What doctor checks
 
 ```sh
-hackathon-radar doctor                    # pass --profile and --db as for `run`
-hackathon-radar doctor --offline          # skip the network checks
-hackathon-radar doctor --send-test-alert  # also send one test Alert
-hackathon-radar doctor --json             # machine-readable, for the setup skill
+hackathon-radar doctor
 ```
+
+Add `--offline` to skip the network checks, `--send-test-alert` to send one test Alert as well, or `--json` for output a program can read, such as the setup skill. `--profile` and `--db` work as for `run`.
 
 `doctor` checks everything a Run depends on and says plainly what's wrong and how to fix it. Each check prints `pass`, `warn` or `fail` (or `skip`), a one-line reason and, when there is something to do, a one-line fix:
 
@@ -302,7 +301,7 @@ These respect `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`; remove an
    cargo test --locked --test live -- --ignored
    ```
 
-   It repeats the manual release check against the real world in about ten minutes: `init` with a test Alert over ntfy, `doctor --json`, two dry runs around a real Run whose Welcome Alert must reach ntfy.sh, and `schedule install` and `uninstall`. It uses a temporary Profile, database and directories, and leaves nothing behind but a few ntfy messages on a random topic. It refuses to start while a hackathon-radar schedule is installed, so run `schedule uninstall` first on a machine that has one, and `schedule install` again afterwards. See the README's [Development](https://github.com/edouard38000/hackathon-radar#the-live-end-to-end-test) section for what it checks and leaves behind.
+   It repeats the manual release check against the real world in 10 to 25 minutes: `init` with a test Alert over ntfy, `doctor --json`, two dry runs around a real Run whose Welcome Alert must reach ntfy.sh, and `schedule install` and `uninstall`. It uses a temporary Profile, database and directories, and leaves nothing behind but a few ntfy messages on a random topic. It refuses to start while a hackathon-radar schedule is installed, so run `schedule uninstall` first on a machine that has one, and `schedule install` again afterwards. See the README's [Development](https://github.com/edouard38000/hackathon-radar#the-live-end-to-end-test) section for what it checks and leaves behind.
 3. Optionally run the Release workflow with `workflow_dispatch` from that commit. It builds and uploads Actions artifacts for all four targets, without creating or uploading a GitHub Release.
 4. Tag and push the version (for example, after bumping to 0.1.1):
 

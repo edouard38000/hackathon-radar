@@ -39,8 +39,8 @@ fn release_workflow_parses_and_keeps_publication_scoped_to_tags() {
         .collect();
     assert_eq!(targets.len(), 4);
     for target in [
-        ("aarch64-apple-darwin", "macos-latest"),
-        ("x86_64-apple-darwin", "macos-latest"),
+        ("aarch64-apple-darwin", "macos-26-intel"),
+        ("x86_64-apple-darwin", "macos-26-intel"),
         ("x86_64-unknown-linux-gnu", "ubuntu-22.04"),
         ("aarch64-unknown-linux-gnu", "ubuntu-22.04-arm"),
     ] {
