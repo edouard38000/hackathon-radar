@@ -92,14 +92,8 @@ pub fn why_private_fetch_failed(error: &anyhow::Error) -> String {
     use ureq::Error::*;
     match error.downcast_ref::<ureq::Error>() {
         Some(
-            shown @ (StatusCode(_)
-            | Io(_)
-            | Timeout(_)
-            | HostNotFound
-            | ConnectionFailed
-            | TooManyRedirects
-            | Tls(_)
-            | Rustls(_)),
+            shown @ (StatusCode(_) | Io(_) | Timeout(_) | HostNotFound | ConnectionFailed
+            | TooManyRedirects | Tls(_) | Rustls(_)),
         ) => shown.to_string(),
         _ => "the address is wrong, or the site's answer can't be read".to_owned(),
     }
@@ -152,7 +146,7 @@ impl HttpPost for HttpClient {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read as _, Write as _};
+    use std::io::{BufRead as _, BufReader, Write as _};
     use std::net::TcpListener;
 
     use super::*;
@@ -184,7 +178,10 @@ mod tests {
         let url = format!("http://{}/SECRET.ics", site.local_addr().unwrap());
         let answer = std::thread::spawn(move || {
             let (mut visitor, _) = site.accept().unwrap();
-            visitor.read(&mut [0; 1024]).unwrap();
+            let request = BufReader::new(&visitor).lines();
+            request
+                .take_while(|line| !line.as_ref().unwrap().is_empty())
+                .count();
             visitor
                 .write_all(
                     b"HTTP/1.1 302 Found\r\nLocation: /my calendar/SECRET.ics\r\n\

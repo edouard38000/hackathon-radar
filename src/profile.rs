@@ -278,7 +278,7 @@ impl ProfileError {
 }
 
 /// TOML's `reason` without a value it quotes from the file, such as the
-/// address in ``invalid type: string "https://…", expected a sequence``. A
+/// address in `invalid type: string "https://…", expected a sequence`. A
 /// misspelt setting, a plain word, stays.
 fn without_values(reason: &str) -> String {
     let is_word = |name: &str| {
@@ -294,8 +294,11 @@ fn without_values(reason: &str) -> String {
             return format!("{unknown}…`{rest}");
         }
     }
+    let quotes_a_value = ["invalid type: ", "invalid value: "]
+        .iter()
+        .any(|start| reason.starts_with(start));
     match (reason.find('"'), reason.rfind('"')) {
-        (Some(first), Some(last)) if first < last => {
+        (Some(first), Some(last)) if quotes_a_value && first < last => {
             format!("{}…{}", &reason[..=first], &reason[last..])
         }
         _ => reason.to_owned(),
@@ -1504,15 +1507,15 @@ mod tests {
             ),
             (
                 "ics = [\"https://calendar.example.org/SECRET/basic.ics]",
-                "line 6, column ",
+                "is not valid TOML: line ",
             ),
             (
                 "ics = [\"https://calendar.example.org/\nSECRET/basic.ics\"]",
-                "line 6, column ",
+                "is not valid TOML: line ",
             ),
             (
                 "ics = [calendar.example.org/SECRET/basic.ics]",
-                "line 6, column ",
+                "is not valid TOML: line ",
             ),
             (
                 "\"calendar.example.org/SECRET/basic.ics\" = true",

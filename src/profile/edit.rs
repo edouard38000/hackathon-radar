@@ -279,12 +279,15 @@ mod tests {
     }
 
     #[test]
-    fn a_line_that_is_not_toml_never_shows_a_calendars_whole_address() {
+    fn a_line_that_is_not_toml_never_shows_a_calendars_address() {
         let text = "[sources]\nics = [\"https://calendar.example.org/SECRET/basic.ics]\n";
         let error = ProfileDocument::parse(text, Path::new(PATH))
             .unwrap_err()
             .to_string();
-        assert!(error.contains("https://calendar.example.org"), "{error}");
+        assert!(
+            error.contains("is not valid TOML: line 2, column "),
+            "{error}"
+        );
         assert!(!error.contains("SECRET"), "{error}");
     }
 
