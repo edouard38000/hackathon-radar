@@ -64,6 +64,13 @@ fn rechecked(harness: &Harness) -> Vec<Vec<String>> {
     harness.agent.rechecked.borrow().clone()
 }
 
+/// The first line of each part of an Alert's text: the heading, the name of each Hackathon it
+/// lists, and `+ X more`.
+fn first_lines(text: &str) -> Vec<&str> {
+    let parts = text.split("\n\n");
+    parts.filter_map(|part| part.lines().next()).collect()
+}
+
 /// The Deadline reminders in an Alert's text: each Hackathon's name and the time its entry
 /// says is left, such as `3 days left`.
 fn reminders(text: &str) -> Vec<(String, String)> {
@@ -734,7 +741,7 @@ fn travel_funded_hackathons_come_first_then_the_rest_soonest_first() {
 }
 
 #[test]
-fn the_cap_counts_the_rest_and_carries_reminders_and_new_hackathons_over() {
+fn the_cap_carries_new_hackathons_over_but_never_a_due_reminder() {
     let mut harness = Harness::new(profile(&["Belgium"]));
     harness.agent =
         FakeAgent::approving().with_verdict("Reminded Hack", open_until(date(2026, 12, 1)));
@@ -751,44 +758,116 @@ fn the_cap_counts_the_rest_and_carries_reminders_and_new_hackathons_over() {
     }
     harness.run(&source(&listed), date(2026, 11, 28), LIVE_RUN);
 
+    // Seven others start sooner, but the next Alert would bring the reminder too late.
     let first = &texts(&harness)[1];
-    assert!(
-        first.starts_with(
-            "hackathon-radar: 7 Hackathons newly fit you, 1 deadline reminder\n\nN1\n"
-        ),
-        "{first}"
+    assert_eq!(
+        first_lines(first),
+        [
+            "hackathon-radar: 7 Hackathons newly fit you, 1 deadline reminder",
+            "N1",
+            "N2",
+            "N3",
+            "N4",
+            "N5",
+            "Reminded Hack",
+            "+ 2 more"
+        ]
     );
-    assert!(first.ends_with("\n\n+ 2 more"), "{first}");
-    assert!(
-        !first.contains("N7") && !first.contains("Reminded Hack"),
-        "{first}"
+    assert_eq!(
+        reminders(first),
+        [("Reminded Hack".into(), "3 days left".into())]
     );
     assert_eq!(
         harness
             .store
             .reminded_on("fake", "Reminded Hack", date(2026, 12, 1))
             .unwrap(),
-        None,
-        "a counted reminder stays due"
+        Some(date(2026, 11, 28))
     );
 
     harness.run(&source(&listed), date(2026, 11, 29), LIVE_RUN);
     assert_eq!(
         texts(&harness)[2],
-        "hackathon-radar: 1 Hackathon newly fits you, 1 deadline reminder
+        "hackathon-radar: 2 Hackathons newly fit you
+
+N6
+Ghent, 6 Dec 2026
+Status unknown · deadline unknown
+https://example.org/N6
 
 N7
 Ghent, 7 Dec 2026
 Status unknown · deadline unknown
-https://example.org/N7
-
-Reminded Hack
-Ghent, 20 Dec 2026
-Open · deadline 1 Dec 2026 (2 days left)
-https://example.org/Reminded-Hack"
+https://example.org/N7"
     );
     let after = harness.run(&source(&listed), date(2026, 11, 30), LIVE_RUN);
     assert_eq!(after.alert, None);
+}
+
+#[test]
+fn every_due_reminder_is_listed_even_when_more_than_6_are_due() {
+    let mut harness = Harness::new(profile(&["Belgium"]));
+    let mut listed = Vec::new();
+    for n in 1..=8 {
+        let name = format!("Closing {n}");
+        harness
+            .agent
+            .set_verdict(&name, open_until(date(2026, 11, 23)));
+        listed.push(ghent(&name, date(2026, 12, 10 + n)));
+    }
+    harness.run(&source(&listed), date(2026, 11, 9), LIVE_RUN);
+
+    listed.push(ghent("New Hack", date(2026, 12, 1)));
+    harness.run(&source(&listed), date(2026, 11, 19), LIVE_RUN);
+
+    // The next Run is on the day they close.
+    let alert = &texts(&harness)[1];
+    assert_eq!(
+        first_lines(alert)[0],
+        "hackathon-radar: 1 Hackathon newly fits you, 8 deadline reminders"
+    );
+    assert_eq!(reminders(alert).len(), 8, "{alert}");
+    assert!(alert.ends_with("\n\n+ 1 more"), "{alert}");
+
+    // The new one can wait for the next Alert.
+    harness.run(&source(&listed), date(2026, 11, 23), LIVE_RUN);
+    assert_eq!(
+        first_lines(&texts(&harness)[2]),
+        ["hackathon-radar: 1 Hackathon newly fits you", "New Hack"]
+    );
+}
+
+#[test]
+fn a_crowded_welcome_alert_lists_the_one_that_closes_first() {
+    let mut harness = Harness::new(profile(&["Belgium"]));
+    harness
+        .agent
+        .set_verdict("Closing Hack", open_until(date(2026, 11, 11)));
+    let mut listed = vec![ghent("Closing Hack", date(2026, 12, 20))];
+    for n in 1..=7 {
+        listed.push(ghent(&format!("N{n}"), date(2026, 12, n)));
+    }
+
+    harness.run(&source(&listed), date(2026, 11, 9), LIVE_RUN);
+
+    let welcome = &texts(&harness)[0];
+    assert_eq!(
+        first_lines(welcome),
+        [
+            "hackathon-radar: welcome! 8 Hackathons already fit you",
+            "N1",
+            "N2",
+            "N3",
+            "N4",
+            "N5",
+            "Closing Hack",
+            "+ 2 more: run hackathon-radar report to see them all"
+        ]
+    );
+    assert_eq!(
+        reminders(welcome),
+        [("Closing Hack".into(), "2 days left".into())]
+    );
 }
 
 #[test]
