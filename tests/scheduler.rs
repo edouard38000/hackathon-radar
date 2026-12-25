@@ -3,10 +3,11 @@
 //! `launchctl`/`systemctl` that records every call. Nothing here touches the real
 //! system: files go to a temp dir and no command is really run.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use chrono::{NaiveTime, Weekday};
+use chrono::{DateTime, Local, NaiveTime, TimeZone, Utc, Weekday};
 use tempfile::TempDir;
 
 use hackathon_radar::profile::Schedule;
@@ -17,6 +18,7 @@ use hackathon_radar::scheduler::{
 
 const UID: u32 = 501;
 const PLIST: &str = "io.github.edouard38000.hackathon-radar.plist";
+const CATCH_UP_PLIST: &str = "io.github.edouard38000.hackathon-radar.catch-up.plist";
 
 fn golden(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -66,11 +68,12 @@ fn job_in(tmp: &TempDir, schedule: Schedule) -> ScheduledRun {
 }
 
 /// Stands in for `launchctl` and `systemctl`: records each call, with the temp
-/// dir shown as `<tmp>`, and tracks whether the agent or timer is loaded.
+/// dir shown as `<tmp>`, and tracks which agents and timers are loaded.
 struct FakeSystem {
     tmp: PathBuf,
     calls: Vec<String>,
-    loaded: bool,
+    /// launchd service targets and systemd units.
+    loaded: BTreeSet<String>,
     /// Calls starting with this fail, as a broken `launchctl` or `systemctl` would.
     failing: Option<&'static str>,
 }
@@ -80,7 +83,7 @@ impl FakeSystem {
         FakeSystem {
             tmp: tmp.path().to_owned(),
             calls: Vec::new(),
-            loaded: false,
+            loaded: BTreeSet::new(),
             failing: None,
         }
     }
@@ -88,6 +91,19 @@ impl FakeSystem {
     fn take_calls(&mut self) -> Vec<String> {
         std::mem::take(&mut self.calls)
     }
+
+    /// The person logs in, when launchd loads every agent in the directory.
+    fn log_in(&mut self, agents_dir: &Path) {
+        for plist in files_in(agents_dir) {
+            self.loaded.insert(service_target(&plist));
+        }
+    }
+}
+
+/// What launchd calls the agent of this plist: its label is the file's name.
+fn service_target(plist: &str) -> String {
+    let file = plist.rsplit('/').next().unwrap();
+    format!("gui/{UID}/{}", file.strip_suffix(".plist").unwrap())
 }
 
 impl CommandRunner for FakeSystem {
@@ -107,18 +123,18 @@ impl CommandRunner for FakeSystem {
         }
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let success = match (program, args.as_slice()) {
-            ("launchctl", ["print", ..]) => self.loaded,
-            ("launchctl", ["bootstrap", ..]) => !std::mem::replace(&mut self.loaded, true),
-            ("launchctl", ["bootout", ..]) => std::mem::replace(&mut self.loaded, false),
-            ("systemctl", ["--user", "enable", "--now", ..]) => {
-                self.loaded = true;
+            ("launchctl", ["print", target]) => self.loaded.contains(*target),
+            ("launchctl", ["bootstrap", _, plist]) => self.loaded.insert(service_target(plist)),
+            ("launchctl", ["bootout", target]) => self.loaded.remove(*target),
+            ("systemctl", ["--user", "enable", "--now", unit]) => {
+                self.loaded.insert((*unit).to_owned());
                 true
             }
-            ("systemctl", ["--user", "disable", "--now", ..]) => {
-                self.loaded = false;
+            ("systemctl", ["--user", "disable", "--now", unit]) => {
+                self.loaded.remove(*unit);
                 true
             }
-            ("systemctl", ["--user", "is-active", ..]) => self.loaded,
+            ("systemctl", ["--user", "is-active", "--quiet", unit]) => self.loaded.contains(*unit),
             ("systemctl", ["--user", ..]) => true,
             _ => panic!("unexpected command: {line}"),
         };
@@ -169,6 +185,45 @@ fn renders_the_launchd_plist_for_a_custom_schedule() {
     assert_eq!(
         launchd::render_plist(&custom_job()).unwrap(),
         golden("launchd-custom.plist")
+    );
+}
+
+/// launchd skips a calendar job missed while the Mac was off, so a second agent
+/// asks at each login whether to make up for it.
+#[test]
+fn renders_the_launchd_plist_that_catches_up_at_login() {
+    assert_eq!(
+        launchd::render_catch_up_plist(&default_job()).unwrap(),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>io.github.edouard38000.hackathon-radar.catch-up</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/home/ada/.cargo/bin/hackathon-radar</string>
+		<string>run</string>
+		<string>--profile</string>
+		<string>/home/ada/.config/hackathon-radar/profile.toml</string>
+		<string>--db</string>
+		<string>/home/ada/.local/share/hackathon-radar/hackathon-radar.sqlite</string>
+		<string>--catch-up</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/home/ada/.cargo/bin:/usr/local/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/home/ada/.local/state/hackathon-radar/run.log</string>
+	<key>StandardErrorPath</key>
+	<string>/home/ada/.local/state/hackathon-radar/run.log</string>
+</dict>
+</plist>
+"#
     );
 }
 
@@ -316,13 +371,16 @@ fn launchd_install_writes_the_plist_and_bootstraps_it() {
     let installed = scheduler::install(&platform, &job, &mut system).unwrap();
 
     let plist = tmp.path().join("LaunchAgents").join(PLIST);
+    let catch_up = tmp.path().join("LaunchAgents").join(CATCH_UP_PLIST);
     assert_eq!(
         installed,
         Installed {
             replaced: false,
-            files: vec![plist.clone()],
+            files: vec![plist.clone(), catch_up.clone()],
         }
     );
+    // The catch-up agent isn't loaded, which would start it at once: launchd
+    // does that at the next login.
     assert_eq!(
         system.take_calls(),
         [
@@ -333,6 +391,10 @@ fn launchd_install_writes_the_plist_and_bootstraps_it() {
     assert_eq!(
         std::fs::read_to_string(&plist).unwrap(),
         launchd::render_plist(&job).unwrap()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&catch_up).unwrap(),
+        launchd::render_catch_up_plist(&job).unwrap()
     );
     assert!(tmp.path().join("state/hackathon-radar").is_dir());
 }
@@ -358,10 +420,13 @@ fn launchd_reinstall_reloads_and_gives_the_same_result() {
             "launchctl bootstrap gui/501 <tmp>/LaunchAgents/io.github.edouard38000.hackathon-radar.plist",
         ]
     );
-    assert_eq!(files_in(&tmp.path().join("LaunchAgents")), [PLIST]);
+    assert_eq!(
+        files_in(&tmp.path().join("LaunchAgents")),
+        [CATCH_UP_PLIST, PLIST]
+    );
     let second = std::fs::read_to_string(tmp.path().join("LaunchAgents").join(PLIST)).unwrap();
     assert_eq!(first, second);
-    assert!(system.loaded);
+    assert!(system.loaded.contains(&service_target(PLIST)));
 }
 
 #[test]
@@ -385,7 +450,9 @@ fn launchd_uninstall_boots_out_and_removes_the_plist() {
     let tmp = TempDir::new().unwrap();
     let platform = launchd_platform(&tmp);
     let mut system = FakeSystem::new(&tmp);
+    let agents_dir = tmp.path().join("LaunchAgents");
     scheduler::install(&platform, &job_in(&tmp, Schedule::default()), &mut system).unwrap();
+    system.log_in(&agents_dir);
     system.take_calls();
 
     let removed = scheduler::uninstall(&platform, &mut system).unwrap();
@@ -393,7 +460,7 @@ fn launchd_uninstall_boots_out_and_removes_the_plist() {
     assert_eq!(
         removed,
         Uninstalled::Removed {
-            files: vec![tmp.path().join("LaunchAgents").join(PLIST)],
+            files: vec![agents_dir.join(PLIST), agents_dir.join(CATCH_UP_PLIST)],
         }
     );
     assert_eq!(
@@ -401,9 +468,12 @@ fn launchd_uninstall_boots_out_and_removes_the_plist() {
         [
             "launchctl print gui/501/io.github.edouard38000.hackathon-radar",
             "launchctl bootout gui/501/io.github.edouard38000.hackathon-radar",
+            "launchctl print gui/501/io.github.edouard38000.hackathon-radar.catch-up",
+            "launchctl bootout gui/501/io.github.edouard38000.hackathon-radar.catch-up",
         ]
     );
-    assert!(files_in(&tmp.path().join("LaunchAgents")).is_empty());
+    assert!(files_in(&agents_dir).is_empty());
+    assert!(system.loaded.is_empty());
 }
 
 #[test]
@@ -416,7 +486,10 @@ fn launchd_uninstall_when_not_installed_succeeds() {
     assert_eq!(removed, Uninstalled::NotInstalled);
     assert_eq!(
         system.take_calls(),
-        ["launchctl print gui/501/io.github.edouard38000.hackathon-radar"]
+        [
+            "launchctl print gui/501/io.github.edouard38000.hackathon-radar",
+            "launchctl print gui/501/io.github.edouard38000.hackathon-radar.catch-up",
+        ]
     );
 }
 
@@ -437,6 +510,39 @@ fn launchd_status_follows_install_and_uninstall() {
     scheduler::uninstall(&platform, &mut system).unwrap();
     let after = scheduler::status(&platform, &mut system).unwrap();
     assert!(!after.installed && !after.active);
+}
+
+/// The default schedule's longest gap is 4 days. Thursday the 24th's Run went
+/// out and Monday the 28th's was missed: the person logs in at 09:00.
+#[test]
+fn a_login_makes_up_for_a_missed_run_counting_from_the_last_one_or_the_install() {
+    let tmp = TempDir::new().unwrap();
+    let agents_dir = tmp.path().join("LaunchAgents");
+    let schedule = Schedule::default();
+    let december = |day, hour| {
+        let local = Local.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap();
+        local.with_timezone(&Utc)
+    };
+    let due = |last_run| launchd::catch_up_due(&agents_dir, &schedule, last_run, december(28, 9));
+
+    assert!(due(Some(december(24, 8))));
+    assert!(!due(Some(december(24, 10))));
+    assert!(!due(None), "no Run yet and no schedule");
+
+    let job = job_in(&tmp, schedule.clone());
+    scheduler::install(&launchd_platform(&tmp), &job, &mut FakeSystem::new(&tmp)).unwrap();
+    let installed_at = |at: DateTime<Utc>| {
+        let plist = std::fs::File::options()
+            .write(true)
+            .open(agents_dir.join(PLIST))
+            .unwrap();
+        plist.set_modified(at.into()).unwrap();
+    };
+    installed_at(december(27, 20));
+    assert!(!due(None), "no Run yet, installed the evening before");
+    installed_at(december(23, 20));
+    assert!(due(None), "no Run yet, installed more than 4 days ago");
+    assert!(!due(Some(december(24, 10))), "the last Run counts first");
 }
 
 #[test]

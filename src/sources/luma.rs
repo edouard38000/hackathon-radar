@@ -56,9 +56,19 @@ impl<H: HttpGet> Source for LumaCalendar<H> {
         NAME
     }
 
+    fn label(&self) -> String {
+        format!("luma calendar {}", calendar_id(&self.url))
+    }
+
     fn fetch(&self) -> anyhow::Result<Vec<Candidate>> {
         Ok(parse(&self.http.get_text(&self.url)?))
     }
+}
+
+/// The id that tells one Luma calendar from another, such as `cal-qyEpCltsspbMoJR`.
+pub fn calendar_id(url: &str) -> &str {
+    url.split_once("id=")
+        .map_or(url, |(_, id)| id.split('&').next().unwrap_or(id))
 }
 
 /// The calendar's events that may be Hackathons, as Candidates.

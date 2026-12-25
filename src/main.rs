@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -16,6 +17,7 @@ use hackathon_radar::process::SystemRunner;
 use hackathon_radar::profile::{AlertChannelSetting, Profile};
 use hackathon_radar::report::{self, Report, Scope};
 use hackathon_radar::run::{self, RunDeps, RunOptions};
+use hackathon_radar::scheduler::launchd;
 use hackathon_radar::secrets::Secrets;
 use hackathon_radar::sources::Source;
 use hackathon_radar::sources::hackathonhub;
@@ -101,6 +103,11 @@ struct RunArgs {
     #[arg(long)]
     dry_run: bool,
 
+    /// Run only to make up for a missed Run. The schedule starts this at each
+    /// login on a Mac.
+    #[arg(long, hide = true)]
+    catch_up: bool,
+
     /// The Profile file [default: ~/.config/hackathon-radar/profile.toml]
     #[arg(long, value_name = "PATH")]
     profile: Option<PathBuf>,
@@ -142,6 +149,14 @@ fn run_command(args: RunArgs) -> anyhow::Result<ExitCode> {
     };
     let profile = Profile::load(&profile_path)?;
     let mut store = Store::open(&db_path)?;
+    if args.catch_up {
+        let last_run = store.last_run()?.map(|run| run.started_at);
+        let agents_dir = paths::launch_agents_dir()?;
+        if !launchd::catch_up_due(&agents_dir, &profile.schedule, last_run, SystemClock.now()) {
+            return Ok(ExitCode::SUCCESS);
+        }
+        print_progress("Making up for a Run missed while this Mac was off.");
+    }
     let sources = sources(&profile, &store)?;
     // Secrets come from the keychain (or its owner-only file), so scheduled
     // Runs have them without the person's shell environment.
@@ -174,6 +189,7 @@ fn run_command(args: RunArgs) -> anyhow::Result<ExitCode> {
             channel: channel.as_mut(),
             agent: agent.as_ref(),
             fares: serpapi.as_ref().map(|s| s as &dyn FareLookup),
+            progress: &print_progress,
         },
         RunOptions {
             dry_run: args.dry_run,
@@ -270,15 +286,24 @@ fn run_command(args: RunArgs) -> anyhow::Result<ExitCode> {
     })
 }
 
+/// Prints what a Run is doing on stderr, so stdout holds only its results. A
+/// line that can't be printed never stops the Run.
+fn print_progress(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
 /// The Sources a Run reads: the global ones, the Source packs (from Home and
 /// the Profile) and the person's own calendars, all fetching politely through
-/// one client so each site's robots.txt is read once per Run.
+/// one client so each site's robots.txt is read once per Run. The Run's first
+/// request goes to a global Source, so that client waits for the network.
 fn sources(profile: &Profile, store: &Store) -> anyhow::Result<Vec<Box<dyn Source>>> {
     let plan = packs::plan(profile);
     Ok(packs::build(
         &plan,
         packs::Fetching {
-            http: Rc::new(PoliteHttp::new(HttpClient::new())),
+            http: Rc::new(
+                PoliteHttp::new(HttpClient::new()).waiting_for_the_network(print_progress),
+            ),
             // The person's own calendars are fetched for them, like a calendar app would.
             own_calendars: Rc::new(PoliteHttp::new(HttpClient::new()).ignoring_robots()),
             today: SystemClock.today(),
@@ -730,6 +755,14 @@ fn schedule_install(profile: Option<PathBuf>, db: Option<PathBuf>) -> anyhow::Re
         println!("  {}", file.display());
     }
     println!("Each Run appends its output to {}.", job.log.display());
+    if matches!(platform, Platform::Launchd { .. }) {
+        let gap = job.schedule.longest_gap_days();
+        println!(
+            "A Run missed while this Mac was off is made up when you next log in, once the \
+             last Run is more than {gap} day{} old.",
+            if gap == 1 { "" } else { "s" }
+        );
+    }
     if run_path.defaulted {
         println!(
             "PATH is not set in this shell, so Runs use {}.",

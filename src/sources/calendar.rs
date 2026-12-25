@@ -2,7 +2,7 @@
 //! shared reading of a calendar event into a Candidate that Luma uses too.
 
 use crate::candidate::Candidate;
-use crate::http::HttpGet;
+use crate::http::{self, HttpGet};
 use crate::ics;
 use crate::sources::{Source, places};
 
@@ -28,6 +28,10 @@ impl<H: HttpGet> IcsCalendar<H> {
 impl<H: HttpGet> Source for IcsCalendar<H> {
     fn name(&self) -> &str {
         NAME
+    }
+
+    fn label(&self) -> String {
+        format!("your calendar on {}", http::host(&self.url))
     }
 
     fn fetch(&self) -> anyhow::Result<Vec<Candidate>> {

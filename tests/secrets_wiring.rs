@@ -92,6 +92,7 @@ fn run_with(
             channel,
             agent: &harness.agent,
             fares,
+            progress: &|_| {},
         },
         options,
     )

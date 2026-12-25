@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use chrono::{NaiveTime, Weekday};
+use chrono::{Datelike as _, Days, Duration, NaiveDateTime, NaiveTime, Weekday};
 use serde::Deserialize;
 
 use crate::agent::command::CommandTemplate;
@@ -619,6 +619,42 @@ impl Default for Schedule {
     }
 }
 
+impl Schedule {
+    /// The most days between two scheduled Runs, going round the week.
+    pub fn longest_gap_days(&self) -> i64 {
+        let mut days: Vec<i64> = self
+            .days
+            .iter()
+            .map(|d| i64::from(d.num_days_from_monday()))
+            .collect();
+        days.sort_unstable();
+        days.dedup();
+        match days.as_slice() {
+            [] | [_] => 7,
+            _ => days
+                .iter()
+                .zip(days.iter().cycle().skip(1))
+                .map(|(a, b)| (b - a).rem_euclid(7))
+                .max()
+                .unwrap_or(7),
+        }
+    }
+
+    /// Whether to make up now for a scheduled Run that was missed, when the last
+    /// Run started at `last` (both local times). A Run uses the person's Agent
+    /// plan, so only once the last one is older than the longest gap, and not in
+    /// the hour before the next one: two Runs at once would judge the same
+    /// listings and could send the same Alert twice.
+    pub fn catch_up_due(&self, last: NaiveDateTime, now: NaiveDateTime) -> bool {
+        let today = now.date();
+        let next_is_near = [today, today + Days::new(1)].into_iter().any(|day| {
+            let next = day.and_time(self.time);
+            self.days.contains(&day.weekday()) && now <= next && next - now <= Duration::hours(1)
+        });
+        now - last > Duration::days(self.longest_gap_days()) && !next_is_near
+    }
+}
+
 impl fmt::Display for Schedule {
     /// Such as "every Monday and Thursday at 08:00".
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -699,6 +735,59 @@ mod tests {
 
     fn parse(text: &str) -> Result<Profile, ProfileError> {
         Profile::from_toml(text, Path::new("profile.toml"))
+    }
+
+    #[test]
+    fn the_longest_gap_goes_round_the_week() {
+        use Weekday::{Fri, Mon, Sat, Sun, Thu, Tue, Wed};
+        let gap = |days: &[Weekday]| {
+            Schedule {
+                days: days.to_vec(),
+                ..Schedule::default()
+            }
+            .longest_gap_days()
+        };
+        assert_eq!(gap(&[Mon, Thu]), 4);
+        assert_eq!(gap(&[Sun]), 7);
+        assert_eq!(gap(&[Mon, Tue, Wed, Thu, Fri, Sat, Sun]), 1);
+    }
+
+    /// Mondays and Thursdays at 08:00, so at most 4 days apart. In December
+    /// 2026 those are the 21st, 24th and 28th.
+    #[test]
+    fn a_run_is_made_up_once_the_last_one_is_older_than_the_longest_gap() {
+        let at = |day, hour, minute| {
+            chrono::NaiveDate::from_ymd_opt(2026, 12, day)
+                .and_then(|day| day.and_hms_opt(hour, minute, 0))
+                .unwrap()
+        };
+        for (last, now, due, why) in [
+            (at(21, 8, 0), at(24, 9, 0), false, "missed, but 3 days old"),
+            (at(21, 8, 0), at(25, 8, 0), false, "exactly 4 days old"),
+            (at(21, 8, 0), at(25, 8, 1), true, "older than 4 days"),
+            (at(24, 8, 0), at(28, 9, 0), true, "Monday's was missed"),
+            (at(14, 8, 0), at(28, 6, 59), true, "the next is far enough"),
+            (
+                at(14, 8, 0),
+                at(28, 7, 0),
+                false,
+                "the next is an hour away",
+            ),
+            (at(14, 8, 0), at(28, 8, 0), false, "the next starts now"),
+        ] {
+            let schedule = Schedule::default();
+            assert_eq!(
+                schedule.catch_up_due(last, now),
+                due,
+                "{why}: {last}, {now}"
+            );
+        }
+        // Tomorrow's Run counts too.
+        let after_midnight = Schedule {
+            time: NaiveTime::from_hms_opt(0, 30, 0).unwrap(),
+            ..Schedule::default()
+        };
+        assert!(!after_midnight.catch_up_due(at(14, 0, 30), at(27, 23, 45)));
     }
 
     #[test]

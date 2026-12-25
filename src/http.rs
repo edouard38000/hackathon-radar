@@ -65,6 +65,30 @@ impl HttpGet for HttpClient {
     }
 }
 
+/// The host of a URL, which is all that is shown of a person's own calendar:
+/// the rest of its address can be private.
+pub fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = &rest[..end];
+    // Leave out any user:password@ before the host.
+    host.rsplit_once('@').map_or(host, |(_, host)| host)
+}
+
+/// Whether [`HttpClient`] failed because nothing answered: there is no network,
+/// or the site can't be reached. An error page is an answer.
+pub fn nothing_answered(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<ureq::Error>(),
+        Some(
+            ureq::Error::Io(_)
+                | ureq::Error::Timeout(_)
+                | ureq::Error::HostNotFound
+                | ureq::Error::ConnectionFailed
+        )
+    )
+}
+
 /// A POST with a text body, spelt out so a test can compare it with a recorded request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostRequest {
@@ -93,5 +117,22 @@ impl HttpPost for HttpClient {
         // The URL stays out of the error: for ntfy it holds the topic, which works like a password.
         builder.send(&request.body)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_host_of_a_calendar_is_shown() {
+        assert_eq!(
+            host("https://calendar.google.com/calendar/ical/private-abc/basic.ics"),
+            "calendar.google.com"
+        );
+        assert_eq!(
+            host("https://me:secret@cal.example.org/x.ics"),
+            "cal.example.org"
+        );
     }
 }

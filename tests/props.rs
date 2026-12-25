@@ -22,6 +22,8 @@ mod feeds;
 mod links;
 #[path = "props/listings.rs"]
 mod listings;
+#[path = "props/schedule.rs"]
+mod schedule;
 #[path = "props/text.rs"]
 mod text;
 
@@ -120,7 +122,7 @@ fn long_runs_keep_their_counterexamples_out_of_the_tracked_regressions() {
 /// tracked regressions.
 #[test]
 fn every_property_picks_its_regressions_folder() {
-    let source = include_str!("props.rs");
+    let source = [include_str!("props.rs"), include_str!("props/schedule.rs")].concat();
     let attribute = concat!("#[ephyra", "::test(");
     let properties: Vec<&str> = source
         .lines()
