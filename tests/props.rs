@@ -421,6 +421,7 @@ const FARE_SLOTS: &[Option<&str>] = &[
     Some("travel paid"),
     Some("fare not looked up yet"),
     Some("fare checked closer to the date"),
+    Some("price not found"),
     Some("~€185"),
     Some("~€96 from CRL (unverified)"),
 ];

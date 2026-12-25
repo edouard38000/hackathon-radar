@@ -875,6 +875,7 @@ mod tests {
             "travel paid",
             "fare not looked up yet",
             "fare checked closer to the date",
+            "price not found",
         ] {
             assert_eq!(parse_fare(slot), Some(FareCell::NoPrice));
         }

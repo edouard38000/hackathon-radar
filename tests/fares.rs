@@ -13,6 +13,7 @@ use hackathon_radar::candidate::Candidate;
 use hackathon_radar::fares::FareQuery;
 use hackathon_radar::money::Currency;
 use hackathon_radar::profile::Profile;
+use hackathon_radar::report::{self, Scope};
 use hackathon_radar::run::RunOutcome;
 use hackathon_radar::sources::Source;
 use support::*;
@@ -329,6 +330,62 @@ fn a_flight_with_no_fare_yet_is_held_back_until_it_has_one() {
     );
 }
 
+#[test]
+fn a_flight_whose_price_is_not_found_is_announced_saying_so() {
+    // The lookup works, but there is no flight to Munich for those days.
+    let mut harness = with_key(FakeFares::default());
+    harness
+        .agent
+        .set_verdict("Munich Hack", open_until(date(2026, 11, 11)));
+
+    let outcome = harness.run(&listing(&[munich()]), monday(), LIVE_RUN);
+
+    assert_eq!(harness.fares.as_ref().unwrap().airports(), ["MUC"]);
+    assert_eq!((outcome.over_budget, outcome.waiting_on_fares), (0, 0));
+    assert_eq!(
+        alert_text(&outcome),
+        "hackathon-radar: welcome! 1 Hackathon already fits you\n\n\
+         Munich Hack\nMunich, 5–6 Dec 2026 · fly BRU→MUC · price not found\n\
+         Open · deadline 11 Nov 2026 (2 days left)"
+    );
+    assert_eq!(harness.announced_names(), ["Munich Hack"]);
+    let listed =
+        report::collect(&harness.store, &harness.profile, monday(), Scope::Fitting).unwrap();
+    assert_eq!(listed[0].fare.as_deref(), Some("price not found"));
+}
+
+#[test]
+fn without_a_key_a_price_the_agent_does_not_find_is_said_too() {
+    let mut harness = without_key(FakeAgent::approving().with_fare_estimate("MUC", None, None));
+
+    let outcome = harness.run(&listing(&[munich()]), monday(), DRY_RUN);
+
+    assert_eq!(outcome.waiting_on_fares, 0);
+    assert!(
+        alert_text(&outcome).contains("fly BRU→MUC · price not found\n"),
+        "{}",
+        alert_text(&outcome)
+    );
+}
+
+#[test]
+fn a_price_not_found_is_looked_up_again_after_the_refresh_interval() {
+    let mut harness = with_key(FakeFares::default());
+    let sources = listing(&[munich()]);
+    harness.run(&sources, monday(), LIVE_RUN);
+
+    // Flights to Munich go on sale, over the budget.
+    harness.fares = Some(FakeFares::default().with("MUC", 340, "BRU"));
+    let kept = harness.run(&sources, date(2026, 11, 16), LIVE_RUN);
+    assert_eq!(harness.fares.as_ref().unwrap().lookups(), 0);
+    assert_eq!(kept.over_budget, 0);
+
+    // 14 days on, it is looked up again, and the budget decides.
+    let refreshed = harness.run(&sources, date(2026, 11, 23), LIVE_RUN);
+    assert_eq!(harness.fares.as_ref().unwrap().lookups(), 1);
+    assert_eq!(refreshed.over_budget, 1);
+}
+
 /// Munich in late January: 11 weeks after `monday()`, beyond the default 10-week horizon.
 fn munich_in_january() -> Candidate {
     Candidate {
@@ -598,8 +655,9 @@ fn without_a_flight_budget_no_fare_is_looked_up() {
 
 #[test]
 fn no_deadline_reminder_for_a_flight_over_budget_or_waiting_for_its_fare() {
-    // Lisbon is over the budget; Munich has no flight found, so no Fare yet.
-    let mut harness = with_key(FakeFares::default().with("LIS", 340, "BRU"));
+    // Munich is over the budget, and Lisbon waits for the next Run's lookups.
+    let mut harness = with_key(FakeFares::default().with("MUC", 340, "BRU"));
+    harness.profile = budget_profile("[fares]\nlookups_per_run = 1\n");
     let closing = open_until(date(2026, 11, 11));
     harness.agent = estimating(FakeAgent::approving())
         .with_verdict("Lisbon Hack", closing.clone())
