@@ -213,6 +213,11 @@ const MIGRATIONS: &[&str] = &[
         CHECK (theme_fit IN ('on_theme', 'open_themed', 'off_theme'));
     ALTER TABLE judgements ADD COLUMN theme TEXT;
     ALTER TABLE judgements ADD COLUMN themes_asked TEXT;",
+    // The Eligibility facts each judgement was made with, as
+    // `judging::eligibility_asked` writes them, since a "not eligible" verdict
+    // only holds for those. NULL when they aren't known: for judgements from
+    // before this migration, and for those imported from the personal tracker.
+    "ALTER TABLE judgements ADD COLUMN eligibility_asked TEXT;",
 ];
 
 /// Names a listing: its Source and its key within that Source.
@@ -280,6 +285,10 @@ pub struct StoredJudgement {
     /// The hackathon-radar version whose instructions the Agent ran with.
     pub instructions_version: String,
     pub judged_on: NaiveDate,
+    /// The Eligibility facts it was made with ([`crate::judging::eligibility_asked`]),
+    /// or `None` when they aren't known: it was imported, or made before
+    /// hackathon-radar kept them.
+    pub eligibility_asked: Option<String>,
 }
 
 /// A Candidate that passed the data-only rules and is waiting for the Agent.
@@ -450,15 +459,17 @@ impl Store {
         Ok(newly)
     }
 
-    /// Stores the Agent's judgements, replacing any earlier one of the same listing.
+    /// Stores the Agent's judgements, made with the Eligibility facts
+    /// `eligibility_asked`, replacing any earlier one of the same listing.
     pub fn save_judgements(
         &mut self,
         agent: &str,
+        eligibility_asked: &str,
         judged: &[(&Candidate, Judgement)],
         judged_on: NaiveDate,
     ) -> anyhow::Result<()> {
         let tx = self.conn.transaction()?;
-        upsert_judgements(&tx, agent, judged, judged_on)?;
+        upsert_judgements(&tx, agent, eligibility_asked, judged, judged_on)?;
         tx.commit()?;
         Ok(())
     }
@@ -477,7 +488,8 @@ impl Store {
     pub fn judgements(&self) -> anyhow::Result<Vec<StoredJudgement>> {
         let mut query = self.conn.prepare(&format!(
             "SELECT {JUDGEMENT_COLUMNS},
-                    source, source_key, name, agent, instructions_version, judged_on
+                    source, source_key, name, agent, instructions_version, judged_on,
+                    eligibility_asked
              FROM judgements
              ORDER BY name, source, source_key"
         ))?;
@@ -491,6 +503,7 @@ impl Store {
                 agent: row.get(at + 3)?,
                 instructions_version: row.get(at + 4)?,
                 judged_on: row.get(at + 5)?,
+                eligibility_asked: row.get(at + 6)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -730,10 +743,12 @@ impl Store {
             "INSERT OR IGNORE INTO judgements
                 (source, source_key, name, is_hackathon, eligible, eligibility_restriction,
                  travel_funded, travel_detail, reason, agent, instructions_version, judged_on,
-                 application_deadline, application_status, theme_fit, theme, themes_asked)
+                 application_deadline, application_status, theme_fit, theme, themes_asked,
+                 eligibility_asked)
              SELECT ?3, ?4, name, is_hackathon, eligible, eligibility_restriction,
                     travel_funded, travel_detail, reason, agent, instructions_version, judged_on,
-                    application_deadline, application_status, theme_fit, theme, themes_asked
+                    application_deadline, application_status, theme_fit, theme, themes_asked,
+                    eligibility_asked
              FROM judgements WHERE source = ?1 AND source_key = ?2",
             params![from.0, from.1, into.0, into.1],
         )?;
@@ -830,6 +845,7 @@ fn candidate_from(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Can
 fn upsert_judgements(
     tx: &rusqlite::Transaction<'_>,
     agent: &str,
+    eligibility_asked: &str,
     judged: &[(&Candidate, Judgement)],
     judged_on: NaiveDate,
 ) -> anyhow::Result<()> {
@@ -837,8 +853,9 @@ fn upsert_judgements(
         "INSERT OR REPLACE INTO judgements
             (source, source_key, name, is_hackathon, eligible, eligibility_restriction,
              travel_funded, travel_detail, reason, agent, instructions_version, judged_on,
-             application_deadline, application_status, theme_fit, theme, themes_asked)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+             application_deadline, application_status, theme_fit, theme, themes_asked,
+             eligibility_asked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
     )?;
     for (c, j) in judged {
         let theme_fit = j.theme.as_ref().map(|a| a.fit.as_str());
@@ -866,6 +883,7 @@ fn upsert_judgements(
             theme_fit,
             theme,
             themes_asked,
+            eligibility_asked,
         ])?;
     }
     Ok(())
@@ -1064,7 +1082,7 @@ mod tests {
             theme: None,
         };
         store
-            .save_judgements("fake", &[(&a, judgement.clone())], day)
+            .save_judgements("fake", "facts", &[(&a, judgement.clone())], day)
             .unwrap();
         let trip = crate::travel::Trip {
             kind: crate::travel::TripKind::Train,
@@ -1255,7 +1273,9 @@ mod tests {
             (&open, judged(ThemeFit::OpenThemed)),
             (&off, judged(ThemeFit::OffTheme)),
         ];
-        store.save_judgements("fake", &answers, day).unwrap();
+        store
+            .save_judgements("fake", "facts", &answers, day)
+            .unwrap();
 
         for (c, j) in &answers {
             assert_eq!(

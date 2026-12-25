@@ -42,6 +42,7 @@ use chrono::{Days, NaiveDate};
 use crate::agent::{self, Agent, ApplicationStatus, JudgeRequest, Judgement};
 use crate::alert::Entry;
 use crate::candidate::Candidate;
+use crate::judging;
 use crate::profile::Profile;
 use crate::rules;
 use crate::store::{ListingKey, Store, key_of};
@@ -159,7 +160,12 @@ pub fn recheck(
             });
         }
     };
-    store.save_rechecks(agent.name(), &judged, today)?;
+    store.save_rechecks(
+        agent.name(),
+        &judging::eligibility_asked(profile),
+        &judged,
+        today,
+    )?;
 
     // A Hackathon outside Countries that now Fits, being Travel-funded, is stored as one.
     let now_fitting: Vec<Candidate> = judged
@@ -404,6 +410,7 @@ mod tests {
         store
             .save_judgements(
                 "fake",
+                "facts",
                 &[
                     (&open, judged(ApplicationStatus::Open, Some(date(30)))),
                     (&closed, judged(ApplicationStatus::Closed, None)),

@@ -13,21 +13,29 @@
 //! rest wait for the next Run. A Candidate is sent at most once a Run, so one
 //! the Agent leaves out of its answer also waits for the next Run.
 //!
+//! A "not eligible" verdict only holds for the Eligibility facts it was made
+//! with ([`eligibility_asked`]). Once the person changes them, a Hackathon
+//! refused with other facts counts as not judged yet: it waits with the rest
+//! for its turn, and keeps its old verdict until the new one replaces it.
+//! Hackathons they were eligible for aren't sent again here; their rechecks
+//! ([`crate::deadlines`]) judge them with the new facts.
+//!
 //! A share of each batch is kept for Candidates outside Countries (which only
 //! Fit when Travel-funded), so a long queue in Countries can't hold them back
 //! Run after Run. Within each group the soonest go first, and a group's unused
 //! share goes to the other. Candidates whose start date is past leave the queue
 //! unjudged: by the time an Alert told the person, it would be too late to go.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use chrono::NaiveDate;
+use serde::Serialize;
 
 use crate::agent::{self, Agent, JudgeRequest};
 use crate::candidate::{Candidate, Dates};
 use crate::profile::Profile;
 use crate::rules;
-use crate::store::Store;
+use crate::store::{ListingKey, Store, key_of};
 
 /// The most Candidates sent in one judging request, so the request fits
 /// within the Profile's step cap (ADR 0004). The rest go in the Run's next
@@ -102,12 +110,15 @@ pub fn judge(
     today: NaiveDate,
 ) -> anyhow::Result<Judged> {
     let considered = with_queued(passed, profile, store, today)?;
+    let refused_before = refused_with_other_facts(store, profile)?;
 
     let mut in_countries = Vec::new();
     let mut outside = Vec::new();
     let mut started = Vec::new();
     for c in &considered {
-        if store.judgement(&c.source, &c.source_key)?.is_some() {
+        if store.judgement(&c.source, &c.source_key)?.is_some()
+            && !refused_before.contains(&key_of(c))
+        {
             continue;
         }
         if has_started(c, today) {
@@ -213,7 +224,7 @@ fn ask(
         }
     };
     let answered = read.judgements;
-    store.save_judgements(agent.name(), &answered, today)?;
+    store.save_judgements(agent.name(), &eligibility_asked(profile), &answered, today)?;
     store.remove_unjudged(answered.iter().map(|(c, _)| *c))?;
     let mut judged = ByCountries::default();
     for (c, _) in &answered {
@@ -227,6 +238,51 @@ fn ask(
         judged,
         themes_normalised: read.themes_normalised,
     }))
+}
+
+/// The facts about the person the Agent judges eligibility with, as the store
+/// keeps them with each judgement: the same facts give the same text, whatever
+/// order or case the Profile writes them in.
+pub fn eligibility_asked(profile: &Profile) -> String {
+    #[derive(Serialize)]
+    struct Facts {
+        lives_in: String,
+        student: Option<bool>,
+        nationalities: BTreeSet<String>,
+        age: Option<u32>,
+    }
+    let plain = |text: &str| text.trim().to_lowercase();
+    let facts = Facts {
+        lives_in: plain(&profile.home.city),
+        student: profile.eligibility.student,
+        nationalities: profile
+            .eligibility
+            .nationalities
+            .iter()
+            .map(|n| plain(n))
+            .collect(),
+        age: profile.eligibility.age,
+    };
+    serde_json::to_string(&facts).expect("text and numbers always serialise")
+}
+
+/// The Hackathons the Agent judged the person not eligible for with other
+/// Eligibility facts than the Profile has now, or with facts that aren't known.
+fn refused_with_other_facts(
+    store: &Store,
+    profile: &Profile,
+) -> anyhow::Result<HashSet<ListingKey>> {
+    let now = eligibility_asked(profile);
+    Ok(store
+        .judgements()?
+        .into_iter()
+        .filter(|j| {
+            j.judgement.is_hackathon
+                && !j.judgement.eligible
+                && j.eligibility_asked.as_ref() != Some(&now)
+        })
+        .map(|j| (j.source, j.source_key))
+        .collect())
 }
 
 /// How many of the waiting Candidates in Countries and outside them go in the

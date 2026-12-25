@@ -29,14 +29,16 @@ pub struct NewlyFunded {
 }
 
 impl Store {
-    /// Stores the Agent's answers about known Hackathons it judged again,
-    /// recording each change to the deadline, status or Travel-funded status.
+    /// Stores the Agent's answers about known Hackathons it judged again, with
+    /// the Eligibility facts `eligibility_asked`, recording each change to the
+    /// deadline, status or Travel-funded status.
     /// A Hackathon that goes from not Travel-funded to Travel-funded becomes
     /// newly Travel-funded until an Alert announces it; one that loses its
     /// funding before then stops being so.
     pub fn save_rechecks(
         &mut self,
         agent: &str,
+        eligibility_asked: &str,
         rechecked: &[(&Candidate, Judgement)],
         day: NaiveDate,
     ) -> anyhow::Result<()> {
@@ -65,7 +67,7 @@ impl Store {
                 )?;
             }
         }
-        upsert_judgements(&tx, agent, rechecked, day)?;
+        upsert_judgements(&tx, agent, eligibility_asked, rechecked, day)?;
         tx.commit()?;
         Ok(())
     }
@@ -327,7 +329,7 @@ mod tests {
             theme: None,
         };
         store
-            .save_judgements("fake", &[(&hack, judgement)], date(1))
+            .save_judgements("fake", "facts", &[(&hack, judgement)], date(1))
             .unwrap();
 
         store.close_passed_deadlines(date(20)).unwrap();
