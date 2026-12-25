@@ -9,7 +9,7 @@
 //! so the edition and its dates count only when one sentence gives both.
 
 use anyhow::Context;
-use chrono::NaiveDate;
+use chrono::{Datelike as _, NaiveDate};
 
 use crate::candidate::Candidate;
 use crate::http::HttpGet;
@@ -70,9 +70,12 @@ pub fn parse(html: &str) -> anyhow::Result<Vec<Candidate>> {
         let Some(city) = city else { continue };
         candidates.push(Candidate {
             source: NAME.to_owned(),
+            // The year too: version 0.1.1 could keep an edition under the dates
+            // of the one before, and that listing must not stand for the real one.
             source_key: format!(
-                "{}/{}",
+                "{}-{}/{}",
                 places::fold(&edition).replace(' ', "-"),
+                start.year(),
                 places::fold(&city).replace(' ', "-")
             ),
             name: format!("{edition} – {city}"),
@@ -126,7 +129,7 @@ fn date_ranges(text: &str) -> Vec<(NaiveDate, NaiveDate)> {
     let month = |w: &str| {
         NaiveDate::parse_from_str(&format!("1 {w} 2000"), "%d %B %Y")
             .ok()
-            .map(|d| chrono::Datelike::month(&d))
+            .map(|d| d.month())
     };
     let year = |w: &str| w.parse::<i32>().ok().filter(|y| (2000..2100).contains(y));
     let date = |y: i32, m: u32, d: u32| NaiveDate::from_ymd_opt(y, m, d);

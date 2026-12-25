@@ -271,7 +271,10 @@ fn cassini_gives_one_candidate_per_city_of_the_edition() {
         candidates[0].link.as_deref(),
         Some("https://www.cassini.eu/hackathons/bulgaria")
     );
-    assert_eq!(candidates[0].source_key, "12th-cassini-hackathon/sofia");
+    assert_eq!(
+        candidates[0].source_key,
+        "12th-cassini-hackathon-2026/sofia"
+    );
     let mut links: Vec<_> = candidates.iter().map(|c| c.link.clone()).collect();
     links.dedup();
     assert_eq!(links.len(), 10);
@@ -308,6 +311,41 @@ fn cassini_never_gives_a_new_edition_the_dates_or_cities_of_the_last_one() {
             );
         }
     }
+}
+
+#[test]
+fn cassini_finds_an_edition_that_was_stored_with_the_last_ones_dates() {
+    let mut harness = Harness::new(profile(&["Bulgaria"]));
+    let mut run = |cities: Vec<Candidate>, today| {
+        let source = FakeSource {
+            name: cassini::NAME.into(),
+            result: Ok(cities),
+        };
+        harness.run(&[Box::new(source)], today, LIVE_RUN)
+    };
+    let twelfth = fixture("cassini/hackathons.html");
+    run(cassini(twelfth.clone()).unwrap(), date(2026, 11, 9));
+    // What version 0.1.1 read once the page also named the 13th.
+    let mut mixed = cassini(twelfth.clone()).unwrap();
+    for city in &mut mixed {
+        city.name = city.name.replace("12th", "13th");
+        city.source_key = city
+            .source_key
+            .replace("12th", "13th")
+            .replace("-2026/", "/");
+    }
+    run(mixed, date(2026, 12, 25));
+
+    let thirteenth = twelfth
+        .replace("The 12th CASSINI", "The 13th CASSINI")
+        .replace("27-29 November 2026", "23-25 April 2027");
+    let outcome = run(cassini(thirteenth).unwrap(), date(2027, 1, 20));
+
+    assert_eq!(
+        places(&outcome.fitting),
+        [place("13th CASSINI Hackathon – Sofia", "Sofia", "Bulgaria")]
+    );
+    assert_eq!(outcome.fitting[0].start, date(2027, 4, 23));
 }
 
 #[test]
