@@ -49,13 +49,16 @@ use hackathon_radar::sheet_layout::{
     Column, FareCell, GettingThere, Layout, NoteMarks, Row, RowError, TravelCovered, duration,
     parse_fare, read_csv,
 };
+use hackathon_radar::sources::Source;
+use hackathon_radar::sources::cassini::{self, Cassini};
+use hackathon_radar::sources::dev_events::{self, DevEvents};
 use hackathon_radar::store::{ListingKey, Store, key_of};
 use hackathon_radar::travel::{Trip, TripKind};
 
 use feeds::Feed;
 use links::{Link, flip_ascii};
 use listings::{Found, Listing, base_day};
-use support::FakeAgent;
+use support::{FakeAgent, FixtureHttp, date};
 use text::{Text, text_up_to, trimmed};
 
 // ---------------------------------------------------------------- config
@@ -716,6 +719,176 @@ fn a_reminder_goes_out_on_the_last_run_that_is_early_enough(input: ReminderInput
     TestResult::check(
         sent == expected,
         format!("sent on {sent:?} instead of {expected:?}, for {deadline}"),
+    )
+}
+
+// ---------------------------------------------------------------- Source pages
+
+/// One made-up event of dev.events' hackathon page: its name, whether it is a hackathon, its city
+/// and country unless it is online, its first day counted from `base_day`, and its length in days.
+type DevEvent = (Text, bool, Option<(&'static str, &'static str)>, (u64, u64));
+
+fn dev_event() -> BoxGen<DevEvent> {
+    (
+        text_up_to(4),
+        gens::bool(),
+        gens::option(gens::pick_from(vec![
+            ("Mannheim", "Germany"),
+            ("Singapore", "Singapore"),
+            ("Tempe", "United States"),
+        ])),
+        (gens::int(0u64..=400), gens::int(0u64..=20)),
+    )
+        .boxed()
+}
+
+/// Every in-person hackathon on dev.events' pages comes back once, as its page gives it, and
+/// nothing else does.
+#[ephyra::test(config = props(300), gen = gens::vec(gens::vec(dev_event()).len(0..=3)).len(1..=3))]
+fn dev_events_gives_every_in_person_hackathon_on_its_pages(
+    pages: Vec<Vec<DevEvent>>,
+) -> TestResult {
+    let mut expected = Vec::new();
+    let mut site = vec![(dev_events::FEED_URL.to_owned(), "<rss></rss>".to_owned())];
+    for (p, events) in (1..).zip(&pages) {
+        let mut html = String::new();
+        for (i, (name, hackathon, place, (first, days))) in events.iter().enumerate() {
+            let start = base_day() + Days::new(*first);
+            let end = start + Days::new(*days);
+            let kind = if *hackathon {
+                "hackathon"
+            } else {
+                "conference"
+            };
+            let link = format!("https://dev.events/conferences/event-{p}-{i}");
+            let mut event = serde_json::json!({
+                "@type": "EducationEvent",
+                "name": name.get(),
+                "eventAttendanceMode": "https://schema.org/OnlineEventAttendanceMode",
+                "description": format!("Tech {kind} Online"),
+                "startDate": format!("{start}T00:00:00.000+00:00"),
+                "endDate": format!("{end}T00:00:00.000+00:00"),
+                "url": link,
+            });
+            if let Some((city, country)) = place {
+                let location = format!("{city}, {country}");
+                event["eventAttendanceMode"] =
+                    "https://schema.org/OfflineEventAttendanceMode".into();
+                event["description"] = format!("Tech {kind} in {location}").into();
+                event["location"] = serde_json::json!({
+                    "address": {"addressLocality": city, "addressRegion": country},
+                    "name": location,
+                });
+                if let (true, Some(name)) = (*hackathon, trimmed(&name.get())) {
+                    expected.push(Candidate {
+                        source: "dev.events".to_owned(),
+                        source_key: format!("event-{p}-{i}"),
+                        name,
+                        start,
+                        end,
+                        city: Some((*city).to_owned()),
+                        location: Some(location),
+                        country: Some((*country).to_owned()),
+                        link: Some(link),
+                    });
+                }
+            }
+            html += &format!("<script type=\"application/ld+json\">\n{event}</script>\n");
+        }
+        if p < pages.len() {
+            html += &format!(
+                "<button hx-vals='{{\"page\": \"{}\"}}'>Show more</button>",
+                p + 1
+            );
+        }
+        let url = match p {
+            1 => "https://dev.events/hackathons".to_owned(),
+            p => format!("https://dev.events/hackathons?page={p}"),
+        };
+        site.push((url, html));
+    }
+    classify(expected.is_empty(), "no in-person hackathon");
+    classify(pages.len() > 1, "several pages");
+
+    let site: Vec<(&str, String)> = site.iter().map(|(u, b)| (u.as_str(), b.clone())).collect();
+    let found = DevEvents::new(FixtureHttp::new(&site)).fetch();
+    TestResult::check(
+        found.as_ref().is_ok_and(|found| *found == expected),
+        format!("found {found:?}, expected {expected:?}"),
+    )
+}
+
+/// What the CASSINI page can say above its cities, with the edition it names and the dates it
+/// gives that edition.
+type Said = (
+    &'static str,
+    Option<&'static str>,
+    Option<(NaiveDate, NaiveDate)>,
+);
+
+fn said_above_the_cities() -> Vec<Said> {
+    let november = (date(2026, 11, 27), date(2026, 11, 29));
+    let april = (date(2027, 4, 23), date(2027, 4, 25));
+    vec![
+        ("<h2>The CASSINI Hackathon locations</h2>", None, None),
+        (
+            "<p>Webinars: 1-15 March 2027. Apply by 1 April!</p>",
+            None,
+            None,
+        ),
+        (
+            "<h2>Past Edition – 12th CASSINI Hackathon</h2>",
+            Some("12th"),
+            None,
+        ),
+        (
+            "<p>Host the <strong>13th CASSINI Hackathon</strong> in your city</p>",
+            Some("13th"),
+            None,
+        ),
+        (
+            "<p>The 12th CASSINI Hackathon took place across 10 different locations on 27-29 \
+             November 2026. Discover the locations below!</p>",
+            Some("12th"),
+            Some(november),
+        ),
+        (
+            "<p>The <strong>13th CASSINI Hackathon</strong> takes place on 23 - 25 April&nbsp;2027</p>",
+            Some("13th"),
+            Some(april),
+        ),
+    ]
+}
+
+/// Whatever the CASSINI page says above its cities, they belong to the edition it names last, with
+/// the dates it gives that edition there. When it gives none, the Source fails.
+#[ephyra::test(config = props(500), gen = gens::vec(gens::pick_from(said_above_the_cities())).len(0..=6))]
+fn cassini_cities_keep_the_edition_and_dates_named_above_them(said: Vec<Said>) -> TestResult {
+    let mut page: String = said.iter().map(|(html, _, _)| *html).collect();
+    page += "<div class=\"paragraph paragraph--type--hackathon-location \">\
+             <div class=\"field--name-field-organiser-page\"><a href=\"https://x.test/bg\">Bulgaria</a>\
+             </div><div class=\"field--name-field-description\"><p>Organised by:</p>\
+             <p>Sofia, Bulgaria</p></div></div>";
+    let expected = said
+        .iter()
+        .rev()
+        .find_map(|(_, edition, dates)| edition.map(|edition| (edition, *dates)))
+        .and_then(|(edition, dates)| {
+            Some((format!("{edition} CASSINI Hackathon – Sofia"), dates?))
+        });
+    classify(expected.is_none(), "unclear");
+
+    let found = Cassini::new(FixtureHttp::new(&[(cassini::PAGE_URL, page)])).fetch();
+    let read = found.as_ref().ok().map(|found| {
+        let cities: Vec<_> = found
+            .iter()
+            .map(|c| (c.name.clone(), (c.start, c.end)))
+            .collect();
+        cities
+    });
+    TestResult::check(
+        read == expected.clone().map(|city| vec![city]),
+        format!("found {found:?}, expected {expected:?}"),
     )
 }
 
