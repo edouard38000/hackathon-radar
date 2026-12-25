@@ -415,13 +415,14 @@ const TRIP_LABELS: &[Option<&str>] = &[
     Some("no practical flight (train ~10h)"),
     Some("no practical train or flight"),
 ];
-/// Fare slots as `report.rs` and `fares.rs` write them.
+/// Fare slots as `report.rs` and `fares.rs` write them. "price not found" is only in
+/// `parse_fare`'s own test, because a longer list here changes the rows that the counterexamples
+/// saved in `.ephyra/regressions/` stand for.
 const FARE_SLOTS: &[Option<&str>] = &[
     None,
     Some("travel paid"),
     Some("fare not looked up yet"),
     Some("fare checked closer to the date"),
-    Some("price not found"),
     Some("~€185"),
     Some("~€96 from CRL (unverified)"),
 ];
