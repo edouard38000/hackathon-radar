@@ -24,6 +24,12 @@ pub fn plist_path(agents_dir: &Path) -> PathBuf {
     plist_of(agents_dir, LABEL)
 }
 
+/// Where the agent that makes up for a missed Run is. A schedule installed by
+/// version 0.1.1 or before doesn't have it.
+pub fn catch_up_plist_path(agents_dir: &Path) -> PathBuf {
+    plist_of(agents_dir, CATCH_UP_LABEL)
+}
+
 fn plist_of(agents_dir: &Path, label: &str) -> PathBuf {
     agents_dir.join(format!("{label}.plist"))
 }
@@ -208,7 +214,7 @@ pub(super) fn install(
     write_file(&path, &plist)?;
     // Only written: loading it would start it now, and launchd loads it at the
     // next login by itself.
-    let catch_up = plist_of(agents_dir, CATCH_UP_LABEL);
+    let catch_up = catch_up_plist_path(agents_dir);
     write_file(&catch_up, &catch_up_plist)?;
 
     // Reload so launchd reads the new plist: bootstrap refuses a loaded label.

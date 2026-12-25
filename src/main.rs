@@ -199,7 +199,7 @@ fn run_command(args: RunArgs) -> anyhow::Result<ExitCode> {
 
     for failure in &outcome.failed_sources {
         eprintln!(
-            "warning: could not read the Source {}: {}",
+            "warning: could not read {}: {}",
             failure.source, failure.error
         );
     }
@@ -784,8 +784,8 @@ fn schedule_install(profile: Option<PathBuf>, db: Option<PathBuf>) -> anyhow::Re
     if scheduler::is_cargo_build_output(&job.binary) {
         eprintln!(
             "warning: the schedule runs {}, a Cargo build output that `cargo clean` \
-             removes; install the binary (`cargo install --path .`) and run \
-             `hackathon-radar schedule install` from it.",
+             removes; install the binary (`cargo install hackathon-radar --locked`, or a \
+             release archive) and run `hackathon-radar schedule install` from it.",
             job.binary.display()
         );
     }

@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use chrono::{Datelike as _, Days, Duration, NaiveDateTime, NaiveTime, Weekday};
@@ -258,6 +259,52 @@ pub enum ProfileError {
     },
 }
 
+impl ProfileError {
+    /// `text` that TOML can't read as a Profile: where, and why. TOML's own
+    /// error also quotes the line, which can hold a calendar's private address
+    /// or a part of it, so the line isn't shown.
+    fn syntax(path: &Path, text: &str, span: Option<Range<usize>>, reason: &str) -> Self {
+        let place = span.map_or_else(String::new, |span| {
+            let before = String::from_utf8_lossy(&text.as_bytes()[..span.start]);
+            let line = before.matches('\n').count() + 1;
+            let column = before.chars().rev().take_while(|c| *c != '\n').count() + 1;
+            format!("line {line}, column {column}: ")
+        });
+        Self::Syntax {
+            path: path.to_owned(),
+            message: format!("{place}{}", without_values(reason)),
+        }
+    }
+}
+
+/// TOML's `reason` without a value it quotes from the file, such as the
+/// address in `invalid type: string "https://…", expected a sequence`. A
+/// misspelt setting, a plain word, stays.
+fn without_values(reason: &str) -> String {
+    let is_word = |name: &str| {
+        name.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    for unknown in ["unknown field `", "unknown variant `"] {
+        if let Some((name, rest)) = reason
+            .strip_prefix(unknown)
+            .and_then(|named| named.split_once('`'))
+            && !is_word(name)
+        {
+            return format!("{unknown}…`{rest}");
+        }
+    }
+    let quotes_a_value = ["invalid type: ", "invalid value: "]
+        .iter()
+        .any(|start| reason.starts_with(start));
+    match (reason.find('"'), reason.rfind('"')) {
+        (Some(first), Some(last)) if quotes_a_value && first < last => {
+            format!("{}…{}", &reason[..=first], &reason[last..])
+        }
+        _ => reason.to_owned(),
+    }
+}
+
 struct Problems<'a>(&'a [String]);
 
 impl fmt::Display for Problems<'_> {
@@ -329,10 +376,8 @@ impl Profile {
 
     /// Parses and validates Profile text; `path` only labels errors.
     pub fn from_toml(text: &str, path: &Path) -> Result<Self, ProfileError> {
-        let file: ProfileFile = toml::from_str(text).map_err(|e| ProfileError::Syntax {
-            path: path.to_owned(),
-            message: e.to_string().trim_end().to_owned(),
-        })?;
+        let file: ProfileFile = toml::from_str(text)
+            .map_err(|e| ProfileError::syntax(path, text, e.span(), e.message()))?;
         let mut problems = Vec::new();
 
         let city = file.home.city.trim().to_owned();
@@ -456,10 +501,10 @@ impl Profile {
 
         let mut sources = file.sources;
         sources.ics = sources.ics.iter().map(|u| u.trim().to_owned()).collect();
-        for url in &sources.ics {
+        for (entry, url) in (1..).zip(&sources.ics) {
             if !(url.starts_with("https://") || url.starts_with("http://")) {
                 problems.push(format!(
-                    "sources.ics: {url:?} is not a link; give the calendar's https:// address"
+                    "sources.ics: entry {entry} is not a link; give the calendar's https:// address"
                 ));
             }
         }
@@ -1442,8 +1487,46 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(
-            error.contains("sources.ics: \"my calendar\" is not a link"),
+            error.contains("sources.ics: entry 1 is not a link"),
             "{error}"
         );
+    }
+
+    /// Every command prints these, so a scheduled Run writes them in its log.
+    #[test]
+    fn a_mistake_in_a_calendar_never_shows_its_address() {
+        for (sources, why) in [
+            (
+                // Apple gives its shared calendars like this.
+                "ics = [\"webcal://calendar.example.org/SECRET/basic.ics\"]",
+                "sources.ics: entry 1 is not a link; give the calendar's https:// address",
+            ),
+            (
+                "ics = \"https://me:SECRET@calendar.example.org/basic.ics?key=SECRET\"",
+                "line 6, column 7: invalid type: string \"…\", expected a sequence",
+            ),
+            (
+                "ics = [\"https://calendar.example.org/SECRET/basic.ics]",
+                "is not valid TOML: line ",
+            ),
+            (
+                "ics = [\"https://calendar.example.org/\nSECRET/basic.ics\"]",
+                "is not valid TOML: line ",
+            ),
+            (
+                "ics = [calendar.example.org/SECRET/basic.ics]",
+                "is not valid TOML: line ",
+            ),
+            (
+                "\"calendar.example.org/SECRET/basic.ics\" = true",
+                "line 6, column 1: unknown field `…`, expected ",
+            ),
+        ] {
+            let error = parse(&format!("{HOME}[sources]\n{sources}\n"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(why), "{error}");
+            assert!(!error.contains("SECRET"), "{error}");
+        }
     }
 }

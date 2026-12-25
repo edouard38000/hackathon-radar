@@ -72,7 +72,31 @@ pub fn host(url: &str) -> &str {
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let host = &rest[..end];
     // Leave out any user:password@ before the host.
-    host.rsplit_once('@').map_or(host, |(_, host)| host)
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    // A `#` or `/` in a password ends the host too early, so what follows a
+    // `:` stays only when it is a port.
+    match host.split_once(':') {
+        Some((name, port))
+            if !name.starts_with('[') && !port.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            name
+        }
+        _ => host,
+    }
+}
+
+/// Why [`HttpClient`] couldn't fetch a person's own calendar, without any part
+/// of its address: some of ureq's errors quote one, such as a redirect it can't
+/// follow, so only the kinds that never do are shown in its words.
+pub fn why_private_fetch_failed(error: &anyhow::Error) -> String {
+    use ureq::Error::*;
+    match error.downcast_ref::<ureq::Error>() {
+        Some(
+            shown @ (StatusCode(_) | Io(_) | Timeout(_) | HostNotFound | ConnectionFailed
+            | TooManyRedirects | Tls(_) | Rustls(_)),
+        ) => shown.to_string(),
+        _ => "the address is wrong, or the site's answer can't be read".to_owned(),
+    }
 }
 
 /// Whether [`HttpClient`] failed because nothing answered: there is no network,
@@ -122,6 +146,9 @@ impl HttpPost for HttpClient {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::net::TcpListener;
+
     use super::*;
 
     #[test]
@@ -133,6 +160,43 @@ mod tests {
         assert_eq!(
             host("https://me:secret@cal.example.org/x.ics"),
             "cal.example.org"
+        );
+        for (address, shown) in [
+            ("https://me:s3cret#1@cal.example.org/x.ics", "me"),
+            ("https://me:s3/cret@cal.example.org/x.ics", "me"),
+            ("http://127.0.0.1:8080/x.ics", "127.0.0.1:8080"),
+            ("http://[::1]:8080/x.ics", "[::1]:8080"),
+        ] {
+            assert_eq!(host(address), shown);
+        }
+    }
+
+    /// ureq's own error quotes the redirect it can't follow.
+    #[test]
+    fn a_private_calendar_that_moved_does_not_show_where() {
+        let site = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/SECRET.ics", site.local_addr().unwrap());
+        let answer = std::thread::spawn(move || {
+            let (mut visitor, _) = site.accept().unwrap();
+            let request = BufReader::new(&visitor).lines();
+            request
+                .take_while(|line| !line.as_ref().unwrap().is_empty())
+                .count();
+            visitor
+                .write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: /my calendar/SECRET.ics\r\n\
+                      Content-Length: 0\r\n\r\n",
+                )
+                .unwrap();
+        });
+
+        let error = HttpClient::new().get_text(&url).unwrap_err();
+        answer.join().unwrap();
+
+        assert!(format!("{error:#}").contains("my calendar"), "{error:#}");
+        assert_eq!(
+            why_private_fetch_failed(&error),
+            "the address is wrong, or the site's answer can't be read"
         );
     }
 }

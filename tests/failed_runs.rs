@@ -3,8 +3,12 @@
 
 mod support;
 
+use std::net::TcpListener;
+
 use hackathon_radar::candidate::Candidate;
+use hackathon_radar::http::HttpClient;
 use hackathon_radar::sources::Source;
+use hackathon_radar::sources::calendar::IcsCalendar;
 use hackathon_radar::store::RunCounts;
 use support::*;
 
@@ -144,6 +148,31 @@ fn every_source_failing_fails_the_run() {
     );
     assert_eq!(history(&harness), [false]);
     assert_eq!(harness.store.runs().unwrap()[0].counts.failed_sources, 2);
+}
+
+/// What a Run says goes to the terminal and into the schedule's run.log, and
+/// the rest of a calendar's address often holds a secret key.
+#[test]
+fn a_calendar_that_cannot_be_read_is_named_without_its_address() {
+    let mut harness = Harness::new(profile(&["Belgium"]));
+    // The real client's own failure, on a port of this computer nothing listens on.
+    let host = TcpListener::bind("127.0.0.1:0")
+        .and_then(|unused| unused.local_addr())
+        .unwrap();
+    let calendar = IcsCalendar::new(
+        HttpClient::new(),
+        format!("http://me:SECRET@{host}/ical/SECRET/basic.ics?token=SECRET"),
+    );
+
+    let outcome = harness.run(&[Box::new(calendar)], date(2026, 11, 9), LIVE_RUN);
+
+    let [failure] = &outcome.failed_sources[..] else {
+        panic!("expected one failed Source: {outcome:?}");
+    };
+    let said = format!("{outcome:?}\n{:?}", harness.store.runs().unwrap());
+    assert!(!said.contains("SECRET"), "{said}");
+    assert_eq!(failure.source, format!("your calendar on {host}"));
+    assert!(failure.error.contains("refused"), "{}", failure.error);
 }
 
 #[test]

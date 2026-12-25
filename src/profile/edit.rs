@@ -46,10 +46,7 @@ impl ProfileDocument {
     pub fn parse(text: &str, path: &Path) -> Result<Self, ProfileError> {
         let doc = text
             .parse::<DocumentMut>()
-            .map_err(|e| ProfileError::Syntax {
-                path: path.to_owned(),
-                message: e.to_string().trim_end().to_owned(),
-            })?;
+            .map_err(|e| ProfileError::syntax(path, text, e.span(), e.message()))?;
         Ok(Self { doc, new: false })
     }
 
@@ -279,6 +276,19 @@ mod tests {
         );
         let profile = doc.validate(Path::new(PATH)).unwrap();
         assert!(profile.travel.travel_funded_anywhere);
+    }
+
+    #[test]
+    fn a_line_that_is_not_toml_never_shows_a_calendars_address() {
+        let text = "[sources]\nics = [\"https://calendar.example.org/SECRET/basic.ics]\n";
+        let error = ProfileDocument::parse(text, Path::new(PATH))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("is not valid TOML: line 2, column "),
+            "{error}"
+        );
+        assert!(!error.contains("SECRET"), "{error}");
     }
 
     #[test]

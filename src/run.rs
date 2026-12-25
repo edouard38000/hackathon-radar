@@ -99,6 +99,7 @@ pub struct RunOutcome {
 
 #[derive(Debug)]
 pub struct SourceFailure {
+    /// What the person sees it called ([`Source::label`]).
     pub source: String,
     pub error: String,
 }
@@ -159,7 +160,7 @@ fn run_steps(
         match fetched {
             Ok(found) => candidates.extend(found),
             Err(error) => failed_sources.push(SourceFailure {
-                source: source.name().to_owned(),
+                source: source.label(),
                 error: format!("{error:#}"),
             }),
         }
