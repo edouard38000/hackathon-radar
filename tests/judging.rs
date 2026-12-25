@@ -11,7 +11,9 @@ use hackathon_radar::candidate::Candidate;
 use hackathon_radar::judging::{ByCountries, MAX_CANDIDATES_PER_REQUEST, Tally};
 use hackathon_radar::profile::{Eligibility, Profile};
 use hackathon_radar::sources::Source;
+use hackathon_radar::store::Store;
 use support::*;
+use tempfile::TempDir;
 
 const BELGIAN_HACKATHONS: [&str; 5] = [
     "Odoo Hackathon #6",
@@ -777,4 +779,191 @@ fn every_request_asks_about_themes_and_their_normalised_answers_add_up() {
     );
     assert_eq!(outcome.themes_normalised, 2);
     assert_eq!((outcome.judged, outcome.unjudged), (30, 0));
+}
+
+/// [`profile`] in Belgium with these `[eligibility]` facts and one judging
+/// request per Run.
+fn with_eligibility(facts: &str) -> Profile {
+    let text = format!(
+        "countries = [\"Belgium\"]\n\n[home]\ncity = \"Brussels\"\nairports = [\"BRU\", \"CRL\"]\n\n\
+         [agent]\njudging_requests_per_run = 1\n\n[eligibility]\n{facts}\n"
+    );
+    Profile::from_toml(&text, Path::new("test-profile.toml")).unwrap()
+}
+
+#[test]
+fn a_hackathon_refused_with_other_eligibility_facts_is_judged_again() {
+    let mut harness = Harness::new(with_eligibility("student = false"));
+    harness.agent = FakeAgent::approving()
+        .with_verdict("Hack The Future", ineligible("Students only"))
+        .with_verdict("MoMu Hackathon", not_a_hackathon());
+    harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 9), LIVE_RUN);
+    assert!(
+        !harness
+            .stored_names()
+            .contains(&"Hack The Future".to_owned())
+    );
+
+    // The person becomes a student, so the restriction no longer excludes them.
+    harness.profile = with_eligibility("student = true");
+    harness.agent = FakeAgent::approving();
+    let next = harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 12), LIVE_RUN);
+
+    assert_eq!(
+        *harness.agent.asked.borrow(),
+        [names(&["Hack The Future"])],
+        "not the ones they were eligible for, nor the one that is no Hackathon"
+    );
+    assert_eq!((next.judged, next.unjudged), (1, 0));
+    assert_eq!(harness.stored_names(), without("MoMu Hackathon"));
+    let alert = &harness.channel.sent[1].text;
+    assert!(
+        alert.starts_with("hackathon-radar: 1 Hackathon newly fits you\n\nHack The Future\n"),
+        "{alert}"
+    );
+
+    // The new verdict stands: the next Run asks nothing.
+    harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 13), LIVE_RUN);
+    assert_eq!(harness.agent.requests(), 1);
+}
+
+#[test]
+fn a_hackathon_refused_with_the_same_eligibility_facts_is_not_judged_again() {
+    let mut harness = Harness::new(with_eligibility(
+        "student = true\nnationalities = [\"French\", \"Belgian\"]\nage = 23",
+    ));
+    harness.agent =
+        FakeAgent::approving().with_verdict("Hack The Future", ineligible("Women only"));
+    harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 9), DRY_RUN);
+
+    // The same facts, written another way.
+    harness.profile =
+        with_eligibility("age = 23\nnationalities = [\"belgian\", \" French \"]\nstudent = true");
+    harness.agent = FakeAgent::approving();
+    let next = harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 12), DRY_RUN);
+
+    assert_eq!(harness.agent.requests(), 0);
+    assert_eq!((next.judged, next.unjudged), (0, 0));
+    assert_eq!(harness.stored_names(), without("Hack The Future"));
+}
+
+#[test]
+fn refused_hackathons_are_judged_again_within_the_requests_of_a_run() {
+    let mut harness = Harness::new(with_eligibility("student = false"));
+    let listed = listing(&ghent_and_boston(25, 0));
+    harness.agent.default = ineligible("Students only");
+    harness.run(&listed, date(2026, 11, 16), DRY_RUN);
+    harness.run(&listed, date(2026, 11, 17), DRY_RUN);
+    assert_eq!(harness.store.judgements().unwrap().len(), 25);
+    assert!(harness.stored_names().is_empty());
+
+    harness.profile = with_eligibility("student = true");
+    harness.agent = FakeAgent::approving();
+    let first = harness.run(&listed, date(2026, 11, 18), DRY_RUN);
+    assert_eq!((first.judged, first.unjudged), (20, 5));
+    assert_eq!(harness.stored_names().len(), 20);
+
+    let second = harness.run(&listed, date(2026, 11, 19), DRY_RUN);
+    assert_eq!((second.judged, second.unjudged), (5, 0));
+    assert_eq!(harness.stored_names().len(), 25);
+
+    harness.run(&listed, date(2026, 11, 20), DRY_RUN);
+    assert_eq!(
+        *harness.agent.asked.borrow(),
+        [
+            numbered("Ghent Hack", 1, 20),
+            numbered("Ghent Hack", 21, 25)
+        ],
+        "each one once, soonest first"
+    );
+}
+
+#[test]
+fn a_refused_hackathon_its_source_no_longer_lists_is_judged_again() {
+    let mut harness = Harness::new(with_eligibility("student = false"));
+    let hackathon = held("Ghent Hack", "Ghent", "Belgium", date(2026, 12, 5));
+    harness.agent = FakeAgent::approving().with_verdict("Ghent Hack", ineligible("Students only"));
+    harness.run(&listing(&[hackathon]), date(2026, 11, 9), DRY_RUN);
+
+    // A feed that only gives new listings has moved on by the time the person is a student.
+    harness.profile = with_eligibility("student = true");
+    harness.agent = FakeAgent::approving();
+    let next = harness.run(&listing(&[]), date(2026, 11, 12), DRY_RUN);
+
+    assert_eq!(*harness.agent.asked.borrow(), [names(&["Ghent Hack"])]);
+    assert_eq!((next.judged, next.unjudged), (1, 0));
+    assert_eq!(harness.stored_names(), ["Ghent Hack"]);
+}
+
+#[test]
+fn a_refusal_stands_again_once_the_facts_are_back_to_what_they_were() {
+    let mut harness = Harness::new(with_eligibility("student = false"));
+    harness.agent =
+        FakeAgent::approving().with_verdict("Hack The Future", ineligible("Students only"));
+    harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 9), DRY_RUN);
+
+    // The Agent can't answer while the Profile says student, so the refusal waits.
+    harness.profile = with_eligibility("student = true");
+    harness.agent = FakeAgent::failing("timed out");
+    let waiting = harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 12), DRY_RUN);
+    assert_eq!((waiting.judged, waiting.unjudged), (0, 1));
+    assert_eq!(harness.unjudged_names(), ["Hack The Future"]);
+    assert_eq!(harness.stored_names(), without("Hack The Future"));
+
+    harness.profile = with_eligibility("student = false");
+    harness.agent = FakeAgent::approving();
+    let back = harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 13), DRY_RUN);
+    assert_eq!(harness.agent.requests(), 0);
+    assert_eq!((back.judged, back.unjudged), (0, 0));
+    assert!(harness.unjudged_names().is_empty());
+}
+
+#[test]
+fn a_database_from_0_1_1_keeps_everything_and_judges_its_refusals_once_more() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("hackathon-radar.sqlite");
+    let mut harness = Harness::new(with_eligibility("student = true"));
+    harness.store = Store::open(&path).unwrap();
+    harness.agent = FakeAgent::approving()
+        .with_verdict("Hack The Future", ineligible("Students only"))
+        .with_verdict("MoMu Hackathon", not_a_hackathon());
+    harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 9), LIVE_RUN);
+    let kept = |store: &Store| {
+        let judgements: Vec<_> = store
+            .judgements()
+            .unwrap()
+            .into_iter()
+            .map(|j| (j.source_key, j.judgement, j.agent, j.judged_on))
+            .collect();
+        (
+            judgements,
+            store.hackathons().unwrap(),
+            store.listings().unwrap(),
+            store.runs().unwrap(),
+        )
+    };
+    let before = kept(&harness.store);
+
+    // As 0.1.1 leaves it: schema 9, which doesn't say what facts a judgement was made with.
+    harness.store = Store::open_in_memory().unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE judgements DROP COLUMN eligibility_asked; PRAGMA user_version = 9;",
+        )
+        .unwrap();
+    harness.store = Store::open(&path).unwrap();
+    assert_eq!(kept(&harness.store), before);
+
+    // Nobody knows whether the facts changed since, so the refusal is judged once more.
+    harness.agent = FakeAgent::approving();
+    for day in [12, 13] {
+        harness.run(
+            &[hackathon_be_from_fixture()],
+            date(2026, 11, day),
+            LIVE_RUN,
+        );
+    }
+    assert_eq!(*harness.agent.asked.borrow(), [names(&["Hack The Future"])]);
+    assert_eq!(harness.announced_names(), without("MoMu Hackathon"));
 }

@@ -32,7 +32,7 @@ airports = ["BRU", "CRL"]
 # The Travel-funded rule: with travel_funded_anywhere = true, a Hackathon whose
 # organiser covers travel or lodging counts anywhere in the world, outside your
 # Countries too. Off by default, because your Agent then also judges listings
-# from every other country.
+# from every other country, and those that don't say which country they are in.
 # [travel]
 # train_limit_hours = 4
 # travel_funded_anywhere = false

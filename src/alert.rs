@@ -229,12 +229,18 @@ fn heading(entries: &[Entry], kind: AlertKind) -> String {
 }
 
 /// The entry's lines: name; city, dates and travel (funding, or the trip and
-/// Fare); status and deadline; the matched Theme, when on-Theme; link.
+/// Fare); status and deadline; the matched Theme, when on-Theme; link. With
+/// neither a city nor a country known, the venue as the listing wrote it stands
+/// in for the city.
 fn entry(entry: &Entry) -> String {
     let hackathon = &entry.hackathon;
     let dates = format_dates(hackathon.start, hackathon.end);
-    let mut when_where = match &hackathon.city {
-        Some(city) => format!("{city}, {dates}"),
+    let place = match (&hackathon.city, &hackathon.country) {
+        (None, None) => hackathon.location.as_deref().map(attention::one_line),
+        (city, _) => city.clone(),
+    };
+    let mut when_where = match place {
+        Some(place) => format!("{place}, {dates}"),
         None => dates,
     };
     if let Some(travel) = travel(entry) {

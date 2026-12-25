@@ -240,6 +240,9 @@ fn run_command(args: RunArgs) -> anyhow::Result<ExitCode> {
             outcome.duplicates, outcome.waiting_on_duplicates
         );
     }
+    if let Some(line) = hackathon_radar::rules::country_unknown_line(outcome.country_unknown) {
+        println!("{line}");
+    }
     println!("{}", outcome.judging.summary());
     if profile.travel.flight_budget.is_some() {
         println!(

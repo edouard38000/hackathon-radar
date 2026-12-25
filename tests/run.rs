@@ -2,7 +2,10 @@
 
 mod support;
 
+use hackathon_radar::agent::TravelFunded;
 use hackathon_radar::candidate::Candidate;
+use hackathon_radar::report::{self, Scope};
+use hackathon_radar::rules;
 use support::*;
 
 const ALERT_ON_9_NOV_2026: &str = "\
@@ -151,6 +154,105 @@ fn countries_filter_each_candidate_and_unknown_countries_are_left_out() {
     harness.run(&[Box::new(source)], date(2026, 11, 9), DRY_RUN);
 
     assert_eq!(harness.stored_names(), ["Ghent Hack", "Lille Hack"]);
+}
+
+/// A listing that says where it is only by its venue, as many on Devpost do.
+fn at_venue(name: &str, venue: &str) -> Candidate {
+    Candidate {
+        city: None,
+        location: Some(venue.into()),
+        ..candidate(name, None)
+    }
+}
+
+#[test]
+fn under_the_travel_funded_rule_a_listing_with_no_known_country_fits_when_travel_is_paid() {
+    let mut harness = Harness::new(travel_profile(
+        &["Belgium"],
+        "[travel]\ntravel_funded_anywhere = true\n",
+    ));
+    harness.agent = FakeAgent::approving().with_verdict(
+        "Columbia Hack",
+        travel_funded(TravelFunded::Partial, "Travel grants up to $300"),
+    );
+    let source = FakeSource {
+        name: "fake".into(),
+        result: Ok(vec![
+            at_venue("Columbia Hack", "Columbia University"),
+            at_venue("Rice Hack", "Rice Hall"),
+        ]),
+    };
+
+    let outcome = harness.run(&[Box::new(source)], date(2026, 11, 9), LIVE_RUN);
+
+    // Only the Agent can tell whether travel is paid, so it is asked about both.
+    assert_eq!(outcome.country_unknown, 0, "none is left out");
+    assert_eq!(
+        *harness.agent.asked.borrow(),
+        [["Columbia Hack", "Rice Hack"]]
+    );
+    assert_eq!(harness.stored_names(), ["Columbia Hack"]);
+    assert_eq!(
+        harness.channel.sent[0].text,
+        "hackathon-radar: welcome! 1 Hackathon already fits you
+
+Columbia Hack
+Columbia University, 5–6 Dec 2026 · Travel-funded (partial): Travel grants up to $300
+Status unknown · deadline unknown"
+    );
+    let listed = report::collect(
+        &harness.store,
+        &harness.profile,
+        date(2026, 11, 9),
+        Scope::All,
+    )
+    .unwrap();
+    let shown: Vec<_> = listed
+        .iter()
+        .map(|l| (l.place(), l.not_fitting.as_deref()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (Some("Columbia University".into()), None),
+            (Some("Rice Hall".into()), Some("country unknown")),
+        ]
+    );
+}
+
+#[test]
+fn without_the_rule_the_run_counts_the_listings_left_out_for_an_unknown_country() {
+    let mut harness = Harness::new(profile(&["Belgium"]));
+    let source = FakeSource {
+        name: "fake".into(),
+        result: Ok(vec![
+            candidate("Ghent Hack", Some("Belgium")),
+            candidate("Delft Hack", Some("Netherlands")),
+            candidate("Somewhere Hack", None),
+            at_venue("Rice Hack", "Rice Hall"),
+            Candidate {
+                start: date(2026, 11, 7),
+                end: date(2026, 11, 8),
+                ..at_venue("Past Hack", "Town Hall")
+            },
+        ]),
+    };
+
+    let outcome = harness.run(&[Box::new(source)], date(2026, 11, 9), DRY_RUN);
+
+    assert_eq!(*harness.agent.asked.borrow(), [["Ghent Hack"]]);
+    // Not Delft Hack, whose country is known, nor Past Hack, which is over.
+    assert_eq!(outcome.country_unknown, 2);
+    let line = |count| rules::country_unknown_line(count);
+    assert_eq!(
+        line(outcome.country_unknown).as_deref(),
+        Some("2 listings left out because their country is unknown.")
+    );
+    assert_eq!(
+        line(1).as_deref(),
+        Some("1 listing left out because its country is unknown.")
+    );
+    assert_eq!(line(0), None);
 }
 
 #[test]
