@@ -79,7 +79,8 @@ airports = ["BRU", "CRL"]
 # time = "08:00"
 
 # Application deadlines. Optional; these are the defaults. A Deadline reminder
-# goes out reminder_days before an open Hackathon that fits you closes. On each
+# goes out at least reminder_days before an open Hackathon that fits you
+# closes, on the last Run that is early enough for that. On each
 # Run your Agent rechecks the deadline, status and travel funding of up to
 # rechecks_per_run known Hackathons starting within recheck_horizon_days,
 # nearest deadline first, each at most once every recheck_every_days. A closed

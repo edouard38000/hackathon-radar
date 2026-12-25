@@ -81,7 +81,10 @@ fn reminders(text: &str) -> Vec<(String, String)> {
 
 #[test]
 fn a_deadline_reminder_goes_out_exactly_once_3_days_ahead() {
+    use chrono::Weekday::{Fri, Mon, Sat, Sun, Thu, Tue, Wed};
     let mut harness = Harness::new(profile(&["Belgium"]));
+    // With a Run every day, one falls exactly 3 days ahead.
+    harness.profile.schedule.days = vec![Mon, Tue, Wed, Thu, Fri, Sat, Sun];
     harness.agent =
         FakeAgent::approving().with_verdict("Ghent Hack", open_until(date(2026, 11, 28)));
     let listed = source(&[ghent("Ghent Hack", date(2026, 12, 10))]);
@@ -173,7 +176,7 @@ fn the_first_run_within_the_window_reminds_even_when_it_is_not_3_days_ahead() {
     let listed = source(&[ghent("Ghent Hack", date(2026, 12, 10))]);
     harness.run(&listed, date(2026, 11, 9), LIVE_RUN);
 
-    // Runs twice a week can skip the day exactly 3 days ahead.
+    // The Runs before this one were missed, as on a computer that was off.
     harness.run(&listed, date(2026, 11, 27), LIVE_RUN);
 
     assert!(

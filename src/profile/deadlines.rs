@@ -19,7 +19,7 @@
 
 use serde::Deserialize;
 
-/// A Deadline reminder goes out this many days before the deadline.
+/// A Deadline reminder goes out at least this many days before the deadline.
 pub const DEFAULT_REMINDER_DAYS: u32 = 3;
 /// The most known Hackathons the Agent rechecks on one Run.
 pub const DEFAULT_RECHECKS_PER_RUN: usize = 10;
@@ -31,7 +31,8 @@ pub const DEFAULT_RECHECK_HORIZON_DAYS: u32 = 120;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeadlineSettings {
-    /// How many days before an open Hackathon's deadline its Deadline reminder goes out.
+    /// An open Hackathon's Deadline reminder goes out at least this many days before its
+    /// deadline, on the last scheduled Run that is early enough.
     #[serde(default = "default_reminder_days")]
     pub reminder_days: u32,
     /// The most known Hackathons rechecked on one Run; 0 turns rechecks off.
