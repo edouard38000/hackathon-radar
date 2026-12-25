@@ -1,21 +1,30 @@
-//! dev.events, through its RSS feed of upcoming developer events. The feed
-//! mixes conferences, meetups and masterclasses with hackathons; only items
-//! with the `hackathon` category are kept.
+//! dev.events, through its pages of hackathons, which hold each event's
+//! structured data (schema.org JSON-LD). Online events are left out, and so is
+//! a sponsored event that isn't a hackathon.
 //!
-//! Each item's description says when and where it happens: `X is happening on
+//! When those pages give nothing, its RSS feed is read instead. That is the
+//! site's latest 100 events of every kind, so it holds few of the hackathons;
+//! only items with the `hackathon` category are kept. Each item's description
+//! says when and where it happens: `X is happening on
 //! November 12, 2026 in San Francisco, United States, North America.`, or
 //! `…, Online.` for online events, which are left out. The end date only
 //! appears in the text drawn on the item's preview image (`Nov 12-13 2026`),
 //! so it is read from there, and is the start date when that doesn't read.
 
 use chrono::{Datelike, NaiveDate};
+use serde_json::Value;
 
 use crate::candidate::Candidate;
 use crate::http::HttpGet;
+use crate::sources::hackathonhub::{date, is_online, json_ld_blocks, text};
 use crate::sources::{Source, places};
 
 pub const NAME: &str = "dev.events";
+pub const PAGE_URL: &str = "https://dev.events/hackathons";
 pub const FEED_URL: &str = "https://dev.events/rss.xml";
+
+/// The most pages of hackathons read on one Run (30 events a page).
+pub const MAX_PAGES: usize = 10;
 
 pub struct DevEvents<H> {
     http: H,
@@ -25,6 +34,37 @@ impl<H: HttpGet> DevEvents<H> {
     pub fn new(http: H) -> Self {
         Self { http }
     }
+
+    /// The hackathons on the site's pages, up to the first page that can't be
+    /// read; the next Run tries that one again.
+    fn on_its_pages(&self) -> Vec<Candidate> {
+        let mut candidates = Vec::new();
+        for page in 1..=MAX_PAGES {
+            let Ok(html) = self.http.get_text(&page_url(page)) else {
+                break;
+            };
+            for candidate in parse_page(&html) {
+                // A sponsored hackathon is on top of every page.
+                if !candidates.contains(&candidate) {
+                    candidates.push(candidate);
+                }
+            }
+            // The "Show more" button holds the number of the page it asks for.
+            if !html.contains(&format!(r#"{{"page": "{}"}}"#, page + 1)) {
+                break;
+            }
+        }
+        candidates
+    }
+}
+
+/// The URL of one page of the site's hackathons, counting from 1.
+pub fn page_url(page: usize) -> String {
+    if page <= 1 {
+        PAGE_URL.to_owned()
+    } else {
+        format!("{PAGE_URL}?page={page}")
+    }
 }
 
 impl<H: HttpGet> Source for DevEvents<H> {
@@ -33,25 +73,64 @@ impl<H: HttpGet> Source for DevEvents<H> {
     }
 
     fn fetch(&self) -> anyhow::Result<Vec<Candidate>> {
+        let candidates = self.on_its_pages();
+        if !candidates.is_empty() {
+            return Ok(candidates);
+        }
         let feed = self.http.get_text(FEED_URL)?;
         if !feed.contains("<rss") {
             anyhow::bail!("{FEED_URL} is not an RSS feed");
         }
-        Ok(parse(&feed))
+        Ok(parse_feed(&feed))
     }
 }
 
+/// The in-person hackathons on one of the site's pages, as Candidates.
+pub fn parse_page(html: &str) -> Vec<Candidate> {
+    json_ld_blocks(html)
+        .iter()
+        .filter_map(event_to_candidate)
+        .collect()
+}
+
+fn event_to_candidate(event: &Value) -> Option<Candidate> {
+    // `Tech hackathon in Jaipur, India`
+    let description = text(&event["description"])?.to_lowercase();
+    if is_online(event) || !description.contains("hackathon") {
+        return None;
+    }
+    let name = text(&event["name"])?;
+    let link = text(&event["url"])?;
+    let start = date(&event["startDate"])?;
+    let location = &event["location"];
+    let city = text(&location["address"]["addressLocality"])?;
+    // The site gives the country as the region.
+    let country = text(&location["address"]["addressRegion"])?;
+    Some(Candidate {
+        source: NAME.to_owned(),
+        // The same key as in the feed.
+        source_key: link.trim_end_matches('/').rsplit('/').next()?.to_owned(),
+        name,
+        start,
+        end: date(&event["endDate"]).unwrap_or(start).max(start),
+        city: Some(places::known_city(&city).map_or(city, |(name, _)| name.to_owned())),
+        location: text(&location["name"]),
+        country: Some(places::country_name(&country).map_or(country, str::to_owned)),
+        link: Some(link),
+    })
+}
+
 /// The feed's in-person hackathons, as Candidates.
-pub fn parse(feed: &str) -> Vec<Candidate> {
+pub fn parse_feed(feed: &str) -> Vec<Candidate> {
     feed.split("<item>")
         .skip(1)
         .filter_map(|item| item.split("</item>").next())
         .filter(|item| categories(item).any(|c| c.eq_ignore_ascii_case("hackathon")))
-        .filter_map(to_candidate)
+        .filter_map(item_to_candidate)
         .collect()
 }
 
-fn to_candidate(item: &str) -> Option<Candidate> {
+fn item_to_candidate(item: &str) -> Option<Candidate> {
     let name = element(item, "title")?;
     let link = element(item, "link")?;
     let key = element(item, "guid").unwrap_or_else(|| link.clone());

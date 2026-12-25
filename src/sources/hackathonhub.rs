@@ -137,16 +137,7 @@ pub fn parse_event_page(url: &str, html: &str) -> Option<Candidate> {
     let event = json_ld_blocks(html)
         .into_iter()
         .find_map(|v| find_event(&v))?;
-    let text = |v: &Value| {
-        v.as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    };
-    if event["eventAttendanceMode"]
-        .as_str()
-        .is_some_and(|m| m.ends_with("OnlineEventAttendanceMode"))
-    {
+    if is_online(&event) {
         return None;
     }
     let name = text(&event["name"])?;
@@ -185,8 +176,15 @@ pub fn parse_event_page(url: &str, html: &str) -> Option<Candidate> {
     })
 }
 
+/// Whether an event is online only.
+pub(super) fn is_online(event: &Value) -> bool {
+    event["eventAttendanceMode"]
+        .as_str()
+        .is_some_and(|m| m.ends_with("OnlineEventAttendanceMode"))
+}
+
 /// The JSON of each `<script type="application/ld+json">` on the page.
-fn json_ld_blocks(html: &str) -> Vec<Value> {
+pub(super) fn json_ld_blocks(html: &str) -> Vec<Value> {
     let mut blocks = Vec::new();
     let mut rest = html;
     while let Some(at) = rest.find("application/ld+json") {
@@ -228,8 +226,17 @@ fn find_event(value: &Value) -> Option<Value> {
     }
 }
 
+/// A text that isn't empty, trimmed.
+pub(super) fn text(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
 /// The date part of `2026-11-28T09:30:00+00:00` or `2026-11-28`.
-fn date(value: &Value) -> Option<NaiveDate> {
+pub(super) fn date(value: &Value) -> Option<NaiveDate> {
     let text = value.as_str()?.trim();
     NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()
 }

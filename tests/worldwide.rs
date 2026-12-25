@@ -271,10 +271,232 @@ fn cassini_gives_one_candidate_per_city_of_the_edition() {
         candidates[0].link.as_deref(),
         Some("https://www.cassini.eu/hackathons/bulgaria")
     );
-    assert_eq!(candidates[0].source_key, "12th-cassini-hackathon/sofia");
+    assert_eq!(
+        candidates[0].source_key,
+        "12th-cassini-hackathon-2026/sofia"
+    );
     let mut links: Vec<_> = candidates.iter().map(|c| c.link.clone()).collect();
     links.dedup();
     assert_eq!(links.len(), 10);
+}
+
+/// The CASSINI Hackathons read from this page.
+fn cassini(page: String) -> anyhow::Result<Vec<Candidate>> {
+    Cassini::new(fixture_http(&[(cassini::PAGE_URL.to_owned(), page)])).fetch()
+}
+
+#[test]
+fn cassini_never_gives_a_new_edition_the_dates_or_cities_of_the_last_one() {
+    // On 25 December 2026 the page looks for hosts of the 13th edition, above
+    // the dates and cities of the 12th.
+    let no_dates_yet = fixture("cassini/hackathons.html").replacen(
+        "Registrations are now open for the 12th",
+        "Apply now to host the 13th",
+        1,
+    );
+    // Then the 13th gets its dates, while the cities are still the 12th's.
+    let new_dates = no_dates_yet.replacen("27-29 November 2026", "23-25 April 2027", 1);
+    for page in [no_dates_yet, new_dates] {
+        assert!(page.contains("13th CASSINI Hackathon"));
+        let candidates = cassini(page).unwrap();
+        assert_eq!(candidates.len(), 10);
+        for city in candidates {
+            assert!(
+                city.name.starts_with("12th CASSINI Hackathon – "),
+                "{city:?}"
+            );
+            assert_eq!(
+                (city.start, city.end),
+                (date(2026, 11, 27), date(2026, 11, 29))
+            );
+        }
+    }
+}
+
+#[test]
+fn cassini_finds_an_edition_that_was_stored_with_the_last_ones_dates() {
+    let mut harness = Harness::new(support::profile(&["Bulgaria"]));
+    let mut run = |cities: Vec<Candidate>, today| {
+        let source = FakeSource {
+            name: cassini::NAME.into(),
+            result: Ok(cities),
+        };
+        harness.run(&[Box::new(source)], today, LIVE_RUN)
+    };
+    let twelfth = fixture("cassini/hackathons.html");
+    run(cassini(twelfth.clone()).unwrap(), date(2026, 11, 9));
+    // What version 0.1.1 read once the page also named the 13th.
+    let mut mixed = cassini(twelfth.clone()).unwrap();
+    for city in &mut mixed {
+        city.name = city.name.replace("12th", "13th");
+        city.source_key = city
+            .source_key
+            .replace("12th", "13th")
+            .replace("-2026/", "/");
+    }
+    run(mixed, date(2026, 12, 25));
+
+    let thirteenth = twelfth
+        .replace("The 12th CASSINI", "The 13th CASSINI")
+        .replace("27-29 November 2026", "23-25 April 2027");
+    let outcome = run(cassini(thirteenth).unwrap(), date(2027, 1, 20));
+
+    assert_eq!(
+        places(&outcome.fitting),
+        [place("13th CASSINI Hackathon – Sofia", "Sofia", "Bulgaria")]
+    );
+    assert_eq!(outcome.fitting[0].start, date(2027, 4, 23));
+}
+
+#[test]
+fn cassini_says_when_its_cities_have_no_clear_edition_or_dates() {
+    let page = fixture("cassini/hackathons.html");
+    let sentence = "The 12th CASSINI Hackathon took place simultaneously across 10 different \
+                    locations on 27-29 November 2026.";
+    assert!(page.contains(sentence));
+    for unclear in [
+        // No dates, no edition, and dates that can be for something else.
+        "The 13th CASSINI Hackathon takes place across 10 different locations.",
+        "The next edition takes place across 10 different locations on 23-25 April 2027.",
+        "The 13th CASSINI Hackathon has webinars on 1-15 March 2027 and takes place on \
+         23-25 April 2027.",
+    ] {
+        let error = cassini(page.replace(sentence, unclear)).expect_err(unclear);
+        assert!(
+            error.to_string().contains("which edition and dates"),
+            "{error}"
+        );
+    }
+}
+
+/// https://dev.events/hackathons as the site writes it, with made-up events: a
+/// sponsored masterclass on top, an online hackathon, one in person, and the
+/// button that asks for the second page.
+const DEV_EVENTS_PAGE_1: &str = r#"<html><head><title>Developer hackathons</title></head><body>
+<div class="row columns is-mobile featured">
+  <script type="application/ld+json">
+        {"@context":"http://schema.org","@type":"EducationEvent","name":"Tech Lead Masterclass","eventAttendanceMode":"https://schema.org/OfflineEventAttendanceMode","description":"Tech leadership masterclass in Vienna, Austria","startDate":"2027-05-20T00:00:00.000+00:00","endDate":"2027-05-21T00:00:00.000+00:00","url":"https://dev.events/conferences/tech-lead-masterclass-1","location":{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"Vienna","addressRegion":"Austria"},"name":"Vienna, Austria"}}</script>
+</div>
+<div class="row columns is-mobile ">
+  <script type="application/ld+json">
+        {"@context":"http://schema.org","@type":"EducationEvent","name":"Sofa Hack","eventAttendanceMode":"https://schema.org/OnlineEventAttendanceMode","description":"Web3 hackathon Online","startDate":"2027-01-08T00:00:00.000+00:00","endDate":"2027-01-10T00:00:00.000+00:00","url":"https://dev.events/conferences/sofa-hack-2"}</script>
+</div>
+<div class="row columns is-mobile ">
+  <script type="application/ld+json">
+        {"@context":"http://schema.org","@type":"EducationEvent","name":"Alpine Hack · Snow & AI","eventAttendanceMode":"https://schema.org/OfflineEventAttendanceMode","description":"Artificial Intelligence (AI) hackathon in Interlaken, Switzerland","startDate":"2027-01-22T00:00:00.000+00:00","endDate":"2027-01-24T00:00:00.000+00:00","url":"https://dev.events/conferences/alpine-hack-3","location":{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"Interlaken","addressRegion":"Switzerland"},"name":"Interlaken, Switzerland"}}</script>
+</div>
+<button class="moreButton button is-small" hx-get="" hx-vals='{"page": "2"}' hx-swap="beforeend">Show more</button>
+<span class="is-pulled-right is-size-7">showing 2 out of 4 hackathons</span>
+</body></html>"#;
+
+/// Its second and last page: a hackathon the recorded feed lists too, and one
+/// in a country this app may not know.
+const DEV_EVENTS_PAGE_2: &str = r#"<html><head><title>Developer hackathons</title></head><body>
+<div class="row columns is-mobile ">
+  <script type="application/ld+json">
+        {"@context":"http://schema.org","@type":"EducationEvent","name":"Q2 DataRide 2027","eventAttendanceMode":"https://schema.org/OfflineEventAttendanceMode","description":"Data Science hackathon in Mannheim, Germany","startDate":"2027-04-16T00:00:00.000+00:00","endDate":"2027-04-17T00:00:00.000+00:00","url":"https://dev.events/conferences/q2-data-ride-2027-fslcvit8","location":{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"Mannheim","addressRegion":"Germany"},"name":"Mannheim, Germany"}}</script>
+</div>
+<div class="row columns is-mobile ">
+  <script type="application/ld+json">
+        {"@context":"http://schema.org","@type":"EducationEvent","name":"Everest Hacks","eventAttendanceMode":"https://schema.org/MixedEventAttendanceMode","description":"Tech hackathon in Kathmandu, Nepal","startDate":"2027-06-04T00:00:00.000+00:00","endDate":"2027-06-06T00:00:00.000+00:00","url":"https://dev.events/conferences/everest-hacks-4","location":{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"Kathmandu","addressRegion":"Nepal"},"name":"Kathmandu, Nepal"}}</script>
+</div>
+<span class="is-pulled-right is-size-7">showing 4 out of 4 hackathons</span>
+</body></html>"#;
+
+/// The hackathons dev.events gives when these are the only pages that answer.
+fn dev_events(pages: &[(&str, String)]) -> (anyhow::Result<Vec<Candidate>>, Vec<String>) {
+    let http = Rc::new(FixtureHttp::new(pages));
+    let fetched = DevEvents::new(http.clone()).fetch();
+    let requested = http.requested.borrow().clone();
+    (fetched, requested)
+}
+
+#[test]
+fn dev_events_reads_every_page_of_its_hackathons() {
+    let (fetched, requested) = dev_events(&[
+        (
+            "https://dev.events/hackathons",
+            DEV_EVENTS_PAGE_1.to_owned(),
+        ),
+        (
+            "https://dev.events/hackathons?page=2",
+            DEV_EVENTS_PAGE_2.to_owned(),
+        ),
+        (dev_events::FEED_URL, fixture("dev-events/rss.xml")),
+    ]);
+
+    let candidates = fetched.unwrap();
+    assert_eq!(
+        places(&candidates),
+        [
+            place("Alpine Hack · Snow & AI", "Interlaken", "Switzerland"),
+            place("Q2 DataRide 2027", "Mannheim", "Germany"),
+            place("Everest Hacks", "Kathmandu", "Nepal"),
+        ]
+    );
+    assert_eq!(
+        (candidates[0].start, candidates[0].end),
+        (date(2027, 1, 22), date(2027, 1, 24))
+    );
+    assert_eq!(
+        requested,
+        [
+            "https://dev.events/hackathons",
+            "https://dev.events/hackathons?page=2",
+        ]
+    );
+}
+
+#[test]
+fn dev_events_gives_the_same_listing_from_its_page_as_from_its_feed() {
+    // So a Hackathon announced from the feed isn't new when the page lists it.
+    let data_ride = |url: &str, body: String| {
+        let (fetched, _) = dev_events(&[(url, body)]);
+        let mut found = fetched.unwrap();
+        found.retain(|c| c.name == "Q2 DataRide 2027");
+        found
+    };
+    let from_the_feed = data_ride(dev_events::FEED_URL, fixture("dev-events/rss.xml"));
+    assert_eq!(from_the_feed.len(), 1);
+    assert_eq!(
+        data_ride(
+            "https://dev.events/hackathons",
+            DEV_EVENTS_PAGE_2.to_owned()
+        ),
+        from_the_feed
+    );
+}
+
+#[test]
+fn dev_events_keeps_its_first_page_when_the_next_one_fails() {
+    let (fetched, _) = dev_events(&[(
+        "https://dev.events/hackathons",
+        DEV_EVENTS_PAGE_1.to_owned(),
+    )]);
+    assert_eq!(
+        places(&fetched.unwrap()),
+        [place(
+            "Alpine Hack · Snow & AI",
+            "Interlaken",
+            "Switzerland"
+        )]
+    );
+}
+
+#[test]
+fn dev_events_reads_its_feed_when_its_page_has_no_hackathons_to_read() {
+    let (fetched, requested) = dev_events(&[
+        (
+            "https://dev.events/hackathons",
+            "<html><body>A new look</body></html>".to_owned(),
+        ),
+        (dev_events::FEED_URL, fixture("dev-events/rss.xml")),
+    ]);
+    assert_eq!(fetched.unwrap().len(), 4);
+    assert_eq!(
+        requested,
+        ["https://dev.events/hackathons", dev_events::FEED_URL]
+    );
 }
 
 #[test]
@@ -696,6 +918,10 @@ fn the_real_robots_files_allow_the_new_sources_paths() {
             fixture("dev-events/robots.txt"),
         ),
         (
+            "https://dev.events/hackathons".to_owned(),
+            DEV_EVENTS_PAGE_2.to_owned(),
+        ),
+        (
             "https://api.lu.ma/robots.txt".to_owned(),
             fixture("luma/robots.txt"),
         ),
@@ -713,7 +939,7 @@ fn the_real_robots_files_allow_the_new_sources_paths() {
     assert_eq!(found(&Mlh::new(polite.clone(), today())), 4 + 11);
     assert_eq!(found(&EthGlobal::new(polite.clone())), 1);
     assert_eq!(found(&Cassini::new(polite.clone())), 10);
-    assert_eq!(found(&DevEvents::new(polite.clone())), 4);
+    assert_eq!(found(&DevEvents::new(polite.clone())), 2);
     assert_eq!(
         found(&LumaCalendar::new(polite, luma::NORTH_AMERICA_CALENDARS[0])),
         3
