@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use chrono::{NaiveDateTime, NaiveTime, Weekday};
+use chrono::{Datelike as _, Days, Duration, NaiveDateTime, NaiveTime, Weekday};
 use serde::Deserialize;
 
 use crate::agent::command::CommandTemplate;
@@ -640,8 +640,18 @@ impl Schedule {
         }
     }
 
-    pub fn catch_up_due(&self, _last: NaiveDateTime, _now: NaiveDateTime) -> bool {
-        false
+    /// Whether to make up now for a scheduled Run that was missed, when the last
+    /// Run started at `last` (both local times). A Run uses the person's Agent
+    /// plan, so only once the last one is older than the longest gap, and not in
+    /// the hour before the next one: two Runs at once would judge the same
+    /// listings and could send the same Alert twice.
+    pub fn catch_up_due(&self, last: NaiveDateTime, now: NaiveDateTime) -> bool {
+        let today = now.date();
+        let next_is_near = [today, today + Days::new(1)].into_iter().any(|day| {
+            let next = day.and_time(self.time);
+            self.days.contains(&day.weekday()) && now <= next && next - now <= Duration::hours(1)
+        });
+        now - last > Duration::days(self.longest_gap_days()) && !next_is_near
     }
 }
 

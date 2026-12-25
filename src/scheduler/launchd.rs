@@ -2,7 +2,8 @@
 //! `launchctl bootstrap gui/<uid>` and removed with `launchctl bootout`.
 //!
 //! launchd runs a calendar job missed while the Mac slept when it wakes, but not
-//! one missed while it was shut down.
+//! one missed while it was shut down. So a second plist ([`render_catch_up_plist`])
+//! asks at each login whether to make up for one ([`catch_up_due`]).
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -16,36 +17,23 @@ use super::{
 };
 use crate::profile::Schedule;
 
+/// The label of the agent that makes up for a missed Run at login.
+const CATCH_UP_LABEL: &str = "io.github.edouard38000.hackathon-radar.catch-up";
+
 pub fn plist_path(agents_dir: &Path) -> PathBuf {
-    agents_dir.join(format!("{LABEL}.plist"))
+    plist_of(agents_dir, LABEL)
+}
+
+fn plist_of(agents_dir: &Path, label: &str) -> PathBuf {
+    agents_dir.join(format!("{label}.plist"))
 }
 
 /// The LaunchAgent plist: one `StartCalendarInterval` entry per scheduled day.
 pub fn render_plist(job: &ScheduledRun) -> anyhow::Result<String> {
-    let log = xml_escape(&job.log_text()?);
-    let mut out = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
-         <plist version=\"1.0\">\n\
-         <dict>\n",
-    );
-    let _ = writeln!(out, "\t<key>Label</key>\n\t<string>{LABEL}</string>");
-    out.push_str("\t<key>ProgramArguments</key>\n\t<array>\n");
-    for arg in job.command_line()? {
-        let _ = writeln!(out, "\t\t<string>{}</string>", xml_escape(&arg));
-    }
-    out.push_str("\t</array>\n");
-    let _ = writeln!(
-        out,
-        "\t<key>EnvironmentVariables</key>\n\t<dict>\n\
-         \t\t<key>PATH</key>\n\t\t<string>{}</string>\n\
-         \t</dict>",
-        xml_escape(job.path_env()?)
-    );
-    out.push_str("\t<key>StartCalendarInterval</key>\n\t<array>\n");
+    let mut starts = String::from("\t<key>StartCalendarInterval</key>\n\t<array>\n");
     for day in &job.schedule.days {
         let _ = writeln!(
-            out,
+            starts,
             "\t\t<dict>\n\
              \t\t\t<key>Weekday</key>\n\t\t\t<integer>{}</integer>\n\
              \t\t\t<key>Hour</key>\n\t\t\t<integer>{}</integer>\n\
@@ -56,7 +44,51 @@ pub fn render_plist(job: &ScheduledRun) -> anyhow::Result<String> {
             job.schedule.time.minute(),
         );
     }
+    starts.push_str("\t</array>\n");
+    render(job, LABEL, &job.command_line()?, &starts)
+}
+
+/// The plist of the agent launchd starts at each login (`RunAtLoad`). Its
+/// `--catch-up` starts a Run only when [`catch_up_due`] says so.
+pub fn render_catch_up_plist(job: &ScheduledRun) -> anyhow::Result<String> {
+    let mut args = job.command_line()?;
+    args.push("--catch-up".to_owned());
+    render(
+        job,
+        CATCH_UP_LABEL,
+        &args,
+        "\t<key>RunAtLoad</key>\n\t<true/>\n",
+    )
+}
+
+/// A LaunchAgent plist; `starts` is the part that says when it starts.
+fn render(
+    job: &ScheduledRun,
+    label: &str,
+    args: &[String],
+    starts: &str,
+) -> anyhow::Result<String> {
+    let log = xml_escape(&job.log_text()?);
+    let mut out = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n\
+         <dict>\n",
+    );
+    let _ = writeln!(out, "\t<key>Label</key>\n\t<string>{label}</string>");
+    out.push_str("\t<key>ProgramArguments</key>\n\t<array>\n");
+    for arg in args {
+        let _ = writeln!(out, "\t\t<string>{}</string>", xml_escape(arg));
+    }
     out.push_str("\t</array>\n");
+    let _ = writeln!(
+        out,
+        "\t<key>EnvironmentVariables</key>\n\t<dict>\n\
+         \t\t<key>PATH</key>\n\t\t<string>{}</string>\n\
+         \t</dict>",
+        xml_escape(job.path_env()?)
+    );
+    out.push_str(starts);
     let _ = writeln!(
         out,
         "\t<key>StandardOutPath</key>\n\t<string>{log}</string>\n\
@@ -66,17 +98,22 @@ pub fn render_plist(job: &ScheduledRun) -> anyhow::Result<String> {
     Ok(out)
 }
 
-pub fn render_catch_up_plist(_job: &ScheduledRun) -> anyhow::Result<String> {
-    anyhow::bail!("not written yet")
-}
-
+/// Whether the Run started at login should go ahead ([`Schedule::catch_up_due`]).
+/// Before the first Run, this counts from when the schedule was installed.
 pub fn catch_up_due(
-    _agents_dir: &Path,
-    _schedule: &Schedule,
-    _last_run: Option<DateTime<Utc>>,
-    _now: DateTime<Local>,
+    agents_dir: &Path,
+    schedule: &Schedule,
+    last_run: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
 ) -> bool {
-    false
+    let installed = || {
+        let plist = std::fs::metadata(plist_path(agents_dir)).ok()?;
+        plist.modified().ok().map(DateTime::<Utc>::from)
+    };
+    let local = |at: DateTime<Utc>| at.with_timezone(&Local).naive_local();
+    last_run
+        .or_else(installed)
+        .is_some_and(|last| schedule.catch_up_due(local(last), local(now)))
 }
 
 /// The command line and `PATH` of a plist [`render_plist`] wrote, or `None`
@@ -136,19 +173,23 @@ fn domain(uid: u32) -> String {
     format!("gui/{uid}")
 }
 
-fn service_target(uid: u32) -> String {
-    format!("gui/{uid}/{LABEL}")
+fn service_target(uid: u32, label: &str) -> String {
+    format!("gui/{uid}/{label}")
 }
 
-fn is_loaded(runner: &mut dyn CommandRunner, uid: u32) -> anyhow::Result<bool> {
-    succeeds(runner, "launchctl", &["print".into(), service_target(uid)])
+fn is_loaded(runner: &mut dyn CommandRunner, uid: u32, label: &str) -> anyhow::Result<bool> {
+    succeeds(
+        runner,
+        "launchctl",
+        &["print".into(), service_target(uid, label)],
+    )
 }
 
-fn bootout(runner: &mut dyn CommandRunner, uid: u32) -> anyhow::Result<()> {
+fn bootout(runner: &mut dyn CommandRunner, uid: u32, label: &str) -> anyhow::Result<()> {
     run_checked(
         runner,
         "launchctl",
-        &["bootout".into(), service_target(uid)],
+        &["bootout".into(), service_target(uid, label)],
     )
 }
 
@@ -159,16 +200,21 @@ pub(super) fn install(
     runner: &mut dyn CommandRunner,
 ) -> anyhow::Result<Installed> {
     let plist = render_plist(job)?;
+    let catch_up_plist = render_catch_up_plist(job)?;
     let path = plist_path(agents_dir);
     let existed = path.exists();
     std::fs::create_dir_all(agents_dir)
         .with_context(|| format!("could not create {}", agents_dir.display()))?;
     write_file(&path, &plist)?;
+    // Only written: loading it would start it now, and launchd loads it at the
+    // next login by itself.
+    let catch_up = plist_of(agents_dir, CATCH_UP_LABEL);
+    write_file(&catch_up, &catch_up_plist)?;
 
     // Reload so launchd reads the new plist: bootstrap refuses a loaded label.
-    let loaded = is_loaded(runner, uid)?;
+    let loaded = is_loaded(runner, uid, LABEL)?;
     if loaded {
-        bootout(runner, uid)?;
+        bootout(runner, uid, LABEL)?;
     }
     let path_text = path.to_string_lossy().into_owned();
     run_checked(
@@ -178,7 +224,7 @@ pub(super) fn install(
     )?;
     Ok(Installed {
         replaced: existed || loaded,
-        files: vec![path],
+        files: vec![path, catch_up],
     })
 }
 
@@ -187,16 +233,21 @@ pub(super) fn uninstall(
     uid: u32,
     runner: &mut dyn CommandRunner,
 ) -> anyhow::Result<Uninstalled> {
-    let path = plist_path(agents_dir);
-    let loaded = is_loaded(runner, uid)?;
-    if loaded {
-        bootout(runner, uid)?;
+    let mut files = Vec::new();
+    for label in [LABEL, CATCH_UP_LABEL] {
+        let path = plist_of(agents_dir, label);
+        let loaded = is_loaded(runner, uid, label)?;
+        if loaded {
+            bootout(runner, uid, label)?;
+        }
+        if remove_file(&path)? || loaded {
+            files.push(path);
+        }
     }
-    let removed = remove_file(&path)?;
-    Ok(if loaded || removed {
-        Uninstalled::Removed { files: vec![path] }
-    } else {
+    Ok(if files.is_empty() {
         Uninstalled::NotInstalled
+    } else {
+        Uninstalled::Removed { files }
     })
 }
 
@@ -208,7 +259,7 @@ pub(super) fn status(
     let path = plist_path(agents_dir);
     Ok(Status {
         installed: path.exists(),
-        active: is_loaded(runner, uid)?,
+        active: is_loaded(runner, uid, LABEL)?,
         files: vec![path],
     })
 }

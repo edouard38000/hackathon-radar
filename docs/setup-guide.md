@@ -226,6 +226,8 @@ The default is Monday and Thursday at 08:00 local time. To change it, edit the P
 
 `doctor` exits 1 when a check fails, and its JSON names a reason and fix for each check. It checks Sources over the network but never asks an Agent to judge anything. `--offline` skips network checks. It sends no Alert unless you explicitly pass `--send-test-alert`; only retry a test after fixing a delivery problem. `hackathon-radar run --dry-run` previews the Alert without sending or marking Hackathons as Announced, but does use your Agent and Sources.
 
+From the release after 0.1.1, a Mac makes up for a Run it missed while it was off: when you log in, a Run starts if the last one is older than the longest gap in your schedule (4 days for Monday and Thursday). Run `schedule install` again after you update. A Run that starts before the network is back waits for it, for up to 2 minutes.
+
 ### What doctor checks
 
 ```sh

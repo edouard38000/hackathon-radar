@@ -97,8 +97,9 @@ pub(super) fn check(
                 ago(age)
             ),
             format!(
-                "Check `hackathon-radar schedule status` and the log at {}; Runs missed while \
-                 the machine was shut down are skipped.",
+                "Check `hackathon-radar schedule status` and the log at {}, then run \
+                 `hackathon-radar schedule install` again: a schedule from version 0.1.1 or \
+                 older skips the Runs a Mac missed while it was off.",
                 cx.log.display()
             ),
         )

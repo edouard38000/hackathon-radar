@@ -519,11 +519,11 @@ fn a_login_makes_up_for_a_missed_run_counting_from_the_last_one_or_the_install()
     let tmp = TempDir::new().unwrap();
     let agents_dir = tmp.path().join("LaunchAgents");
     let schedule = Schedule::default();
-    let december = |day, hour| Local.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap();
-    let due = |last_run: Option<DateTime<Local>>| {
-        let last_run = last_run.map(|at| at.with_timezone(&Utc));
-        launchd::catch_up_due(&agents_dir, &schedule, last_run, december(28, 9))
+    let december = |day, hour| {
+        let local = Local.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap();
+        local.with_timezone(&Utc)
     };
+    let due = |last_run| launchd::catch_up_due(&agents_dir, &schedule, last_run, december(28, 9));
 
     assert!(due(Some(december(24, 8))));
     assert!(!due(Some(december(24, 10))));
@@ -531,7 +531,7 @@ fn a_login_makes_up_for_a_missed_run_counting_from_the_last_one_or_the_install()
 
     let job = job_in(&tmp, schedule.clone());
     scheduler::install(&launchd_platform(&tmp), &job, &mut FakeSystem::new(&tmp)).unwrap();
-    let installed_at = |at: DateTime<Local>| {
+    let installed_at = |at: DateTime<Utc>| {
         let plist = std::fs::File::options()
             .write(true)
             .open(agents_dir.join(PLIST))

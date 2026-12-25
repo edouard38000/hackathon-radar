@@ -235,6 +235,8 @@ launchd and systemd give scheduled jobs only a minimal `PATH`, so `schedule inst
 
 The schedule runs the binary you installed it from, so install the binary first (`cargo install --path . --locked`) rather than scheduling a `target/` build. On Linux, systemd only runs user timers while you're logged in unless you enable lingering (`loginctl enable-linger`).
 
+From the release after 0.1.1, a Mac makes up for a Run it missed while it was off: when you log in, a Run starts if the last one is older than the longest gap in your schedule (4 days for Monday and Thursday). Run `schedule install` again after you update. A Run that starts before the network is back waits for it, for up to 2 minutes.
+
 ### The Agent
 
 Each Run sends the listings that passed the Profile's rules to your Agent, chosen with `agent.adapter` in your Profile: `claude-code` (the default), `codex`, or `command` for any other coding agent. Whichever it is, the Agent may only search and read the web. It runs in an empty temporary directory, gets the prompt on stdin (or, with a command template, wherever you place it), and must answer with JSON matching the schema. The prompt and schema are built into hackathon-radar, and the answer is checked against the schema; if the Agent fails or answers in the wrong shape, the listings are kept and sent again on the next Run. A request that runs longer than 30 minutes is stopped. `[eligibility]` holds the facts organisers restrict on. hackathon-radar never signs you in to an Agent.
