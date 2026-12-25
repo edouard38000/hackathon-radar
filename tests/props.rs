@@ -886,11 +886,10 @@ fn cassini_cities_keep_the_edition_and_dates_named_above_them(said: Vec<Said>) -
 
     let found = Cassini::new(FixtureHttp::new(&[(cassini::PAGE_URL, page)])).fetch();
     let read = found.as_ref().ok().map(|found| {
-        let cities: Vec<_> = found
+        found
             .iter()
             .map(|c| (c.name.clone(), (c.start, c.end)))
-            .collect();
-        cities
+            .collect::<Vec<_>>()
     });
     TestResult::check(
         read == expected.clone().map(|city| vec![city]),
