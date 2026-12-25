@@ -110,12 +110,13 @@ fn each_judging_request_says_which_one_it_is() {
     harness.profile.agent.judging_requests_per_run = 2;
     let many = (1..=21)
         .map(|n| {
-            listing(
-                "devpost",
-                &format!("Project number {n}"),
-                "Brussels",
-                "Belgium",
-            )
+            // A day each, so no two of them could be the same Hackathon.
+            let day = date(2027, 3, n);
+            Candidate {
+                start: day,
+                end: day,
+                ..listing("devpost", &format!("Hack {n}"), "Brussels", "Belgium")
+            }
         })
         .collect();
 
