@@ -785,7 +785,10 @@ fn collected(
 
 #[test]
 fn a_run_after_the_import_announces_only_what_the_sheet_never_notified() {
+    use chrono::Weekday::{Fri, Mon, Sat, Sun, Thu, Tue, Wed};
     let mut harness = Harness::new(tracker_profile());
+    // With a Run every day, no Deadline reminder is due yet: Brussels AI Hack closes in 4 days.
+    harness.profile.schedule.days = vec![Mon, Tue, Wed, Thu, Fri, Sat, Sun];
     harness.agent = FakeAgent::approving()
         .with_estimate("Paris", Some(1.5), Some("CDG"))
         .with_estimate("London", Some(2.0), Some("LHR"));
