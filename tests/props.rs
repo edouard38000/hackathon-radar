@@ -750,8 +750,10 @@ fn dev_events_gives_every_in_person_hackathon_on_its_pages(
 ) -> TestResult {
     let mut expected = Vec::new();
     let mut site = vec![(dev_events::FEED_URL.to_owned(), "<rss></rss>".to_owned())];
+    // The site repeats its sponsored event on top of every page.
+    let mut sponsored = String::new();
     for (p, events) in (1..).zip(&pages) {
-        let mut html = String::new();
+        let mut html = sponsored.clone();
         for (i, (name, hackathon, place, (first, days))) in events.iter().enumerate() {
             let start = base_day() + Days::new(*first);
             let end = start + Days::new(*days);
@@ -793,7 +795,11 @@ fn dev_events_gives_every_in_person_hackathon_on_its_pages(
                     });
                 }
             }
-            html += &format!("<script type=\"application/ld+json\">\n{event}</script>\n");
+            let row = format!("<script type=\"application/ld+json\">\n{event}</script>\n");
+            html += &row;
+            if (p, i) == (1, 0) {
+                sponsored = row;
+            }
         }
         if p < pages.len() {
             html += &format!(
