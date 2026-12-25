@@ -12,8 +12,6 @@ const PIECES: &[&str] = &[
     "https://calendar.example.org/SECRET/basic.ics",
     "https://me:SECRET@calendar.example.org:8443?key=SECRET",
     "webcal://calendar.example.org/SECRET#SECRET",
-    "calendar.example.org/SECRET/basic.ics",
-    "SECRET/basic.ics",
     "[",
     "]",
     "\"",
@@ -27,6 +25,8 @@ const PIECES: &[&str] = &[
     "\\",
     "é",
     "ics",
+    "calendar.example.org/SECRET/basic.ics",
+    "SECRET/basic.ics",
 ];
 
 /// Whatever is written after `ics = `, neither reader of the Profile (a Run's and `init`'s) shows
