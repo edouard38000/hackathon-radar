@@ -64,6 +64,19 @@ fn rechecked(harness: &Harness) -> Vec<Vec<String>> {
     harness.agent.rechecked.borrow().clone()
 }
 
+/// The Deadline reminders in an Alert's text: each Hackathon's name and the time its entry
+/// says is left, such as `3 days left`.
+fn reminders(text: &str) -> Vec<(String, String)> {
+    text.split("\n\n")
+        .filter_map(|entry| {
+            let name = entry.lines().next()?;
+            let (_, deadline) = entry.lines().find_map(|l| l.split_once(" · deadline "))?;
+            let (_, left) = deadline.split_once(" (")?;
+            Some((name.to_owned(), left.trim_end_matches(')').to_owned()))
+        })
+        .collect()
+}
+
 // --- Deadline reminders ---
 
 #[test]
@@ -111,6 +124,45 @@ https://example.org/Ghent-Hack"
         assert_eq!(later.alert, None, "no second reminder on {day} Nov");
     }
     assert_eq!(texts(&harness).len(), 2);
+}
+
+#[test]
+fn on_the_default_schedule_a_reminder_comes_at_least_3_days_ahead_on_every_weekday() {
+    let mut harness = Harness::new(profile(&["Belgium"]));
+    harness.agent = FakeAgent::approving();
+    // One Hackathon closes on each day of the week of Monday 23 November.
+    let mut listed = Vec::new();
+    for (day, weekday) in (23..).zip(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
+        let name = format!("Closes {weekday} {day}");
+        harness
+            .agent
+            .set_verdict(&name, open_until(date(2026, 11, day)));
+        listed.push(ghent(&name, date(2026, 12, day - 10)));
+    }
+    let listed = source(&listed);
+
+    // Runs happen every Monday and Thursday.
+    let mut sent = Vec::new();
+    for run in ["Mon 9", "Thu 12", "Mon 16", "Thu 19", "Mon 23", "Thu 26"] {
+        let day = run.split_once(' ').unwrap().1.parse().unwrap();
+        let outcome = harness.run(&listed, date(2026, 11, day), LIVE_RUN);
+        for (name, left) in outcome.alert.iter().flat_map(|a| reminders(&a.text)) {
+            sent.push(format!("{run}: {name}, {left}"));
+        }
+    }
+
+    assert_eq!(
+        sent,
+        [
+            "Thu 19: Closes Mon 23, 4 days left",
+            "Thu 19: Closes Tue 24, 5 days left",
+            "Thu 19: Closes Wed 25, 6 days left",
+            "Mon 23: Closes Thu 26, 3 days left",
+            "Mon 23: Closes Fri 27, 4 days left",
+            "Mon 23: Closes Sat 28, 5 days left",
+            "Thu 26: Closes Sun 29, 3 days left",
+        ]
+    );
 }
 
 #[test]
