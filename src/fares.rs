@@ -184,23 +184,20 @@ impl Priced {
     /// from another Home airport than the one the Trip label names,
     /// [`PRICE_NOT_FOUND`], or [`LATER`] beyond the horizon.
     pub fn fare_text(&self, hackathon: &Candidate) -> Option<String> {
-        match self.check(hackathon) {
-            Some(FareCheck::Later) => return Some(LATER.to_owned()),
-            Some(FareCheck::PriceNotFound) => return Some(PRICE_NOT_FOUND.to_owned()),
-            _ => {}
-        }
-        let Some(FareCheck::Priced {
-            fare:
-                Fare {
-                    price: Some(price),
-                    from_airport,
-                    verified,
-                    ..
-                },
-            ..
-        }) = self.check(hackathon)
-        else {
-            return None;
+        let (price, from_airport, verified) = match self.check(hackathon)? {
+            FareCheck::Later => return Some(LATER.to_owned()),
+            FareCheck::PriceNotFound => return Some(PRICE_NOT_FOUND.to_owned()),
+            FareCheck::Priced {
+                fare:
+                    Fare {
+                        price: Some(price),
+                        from_airport,
+                        verified,
+                        ..
+                    },
+                ..
+            } => (price, from_airport, verified),
+            _ => return None,
         };
         let mut text = format!("~{}", self.currency.format(u64::from(*price)));
         if let Some(from) = from_airport.as_deref().filter(|f| *f != self.home_airport) {
