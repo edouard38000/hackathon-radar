@@ -40,12 +40,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Cross-compiled with Apple's own toolchain on an Intel Mac: GitHub is
+          # short of arm64 ones (macos-latest). No Docker or cross is needed.
           - target: aarch64-apple-darwin
-            os: macos-latest
-          # Cross-compile with Apple's native toolchain on the arm64 runner;
-          # macos-13 is retired. No Docker or cross is needed.
+            os: macos-26-intel
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-26-intel
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
           - target: aarch64-unknown-linux-gnu
