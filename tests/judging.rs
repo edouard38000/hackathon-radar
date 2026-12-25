@@ -778,3 +778,49 @@ fn every_request_asks_about_themes_and_their_normalised_answers_add_up() {
     assert_eq!(outcome.themes_normalised, 2);
     assert_eq!((outcome.judged, outcome.unjudged), (30, 0));
 }
+
+/// [`profile`] in Belgium with these `[eligibility]` facts and one judging
+/// request per Run.
+fn with_eligibility(facts: &str) -> Profile {
+    let text = format!(
+        "countries = [\"Belgium\"]\n\n[home]\ncity = \"Brussels\"\nairports = [\"BRU\", \"CRL\"]\n\n\
+         [agent]\njudging_requests_per_run = 1\n\n[eligibility]\n{facts}\n"
+    );
+    Profile::from_toml(&text, Path::new("test-profile.toml")).unwrap()
+}
+
+#[test]
+fn a_hackathon_refused_with_other_eligibility_facts_is_judged_again() {
+    let mut harness = Harness::new(with_eligibility("student = false"));
+    harness.agent = FakeAgent::approving()
+        .with_verdict("Hack The Future", ineligible("Students only"))
+        .with_verdict("MoMu Hackathon", not_a_hackathon());
+    harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 9), LIVE_RUN);
+    assert!(
+        !harness
+            .stored_names()
+            .contains(&"Hack The Future".to_owned())
+    );
+
+    // The person becomes a student, so the restriction no longer excludes them.
+    harness.profile = with_eligibility("student = true");
+    harness.agent = FakeAgent::approving();
+    let next = harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 12), LIVE_RUN);
+
+    assert_eq!(
+        *harness.agent.asked.borrow(),
+        [names(&["Hack The Future"])],
+        "not the ones they were eligible for, nor the one that is no Hackathon"
+    );
+    assert_eq!((next.judged, next.unjudged), (1, 0));
+    assert_eq!(harness.stored_names(), without("MoMu Hackathon"));
+    let alert = &harness.channel.sent[1].text;
+    assert!(
+        alert.starts_with("hackathon-radar: 1 Hackathon newly fits you\n\nHack The Future\n"),
+        "{alert}"
+    );
+
+    // The new verdict stands: the next Run asks nothing.
+    harness.run(&[hackathon_be_from_fixture()], date(2026, 11, 13), LIVE_RUN);
+    assert_eq!(harness.agent.requests(), 1);
+}
