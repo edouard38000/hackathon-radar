@@ -46,10 +46,7 @@ impl ProfileDocument {
     pub fn parse(text: &str, path: &Path) -> Result<Self, ProfileError> {
         let doc = text
             .parse::<DocumentMut>()
-            .map_err(|e| ProfileError::Syntax {
-                path: path.to_owned(),
-                message: e.to_string().trim_end().to_owned(),
-            })?;
+            .map_err(|e| ProfileError::syntax(path, e))?;
         Ok(Self { doc, new: false })
     }
 

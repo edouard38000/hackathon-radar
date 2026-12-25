@@ -75,6 +75,27 @@ pub fn host(url: &str) -> &str {
     host.rsplit_once('@').map_or(host, |(_, host)| host)
 }
 
+/// `text` with every link in it cut down to its [`host`], for text that may
+/// quote the address of a person's own calendar. A link goes on until the next
+/// `"` or the end of its line: better to hide too much than to show part of it.
+pub fn hosts_only(text: &str) -> String {
+    let mut shown = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let link = &rest[at..];
+        let link = &link[..link.find(['"', '\n']).unwrap_or(link.len())];
+        let host = host(link);
+        shown.push_str(&rest[..at]);
+        shown.push_str("://");
+        shown.push_str(host);
+        if link.len() > "://".len() + host.len() {
+            shown.push_str("/…");
+        }
+        rest = &rest[at + link.len()..];
+    }
+    shown + rest
+}
+
 /// Whether [`HttpClient`] failed because nothing answered: there is no network,
 /// or the site can't be reached. An error page is an answer.
 pub fn nothing_answered(error: &anyhow::Error) -> bool {

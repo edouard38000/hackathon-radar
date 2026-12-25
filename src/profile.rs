@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use crate::agent::command::CommandTemplate;
 use crate::countries::Countries;
+use crate::http;
 use crate::money::Currency;
 use crate::sources::packs::Pack;
 use crate::sources::places;
@@ -258,6 +259,17 @@ pub enum ProfileError {
     },
 }
 
+impl ProfileError {
+    /// Text that TOML can't read as a Profile. TOML's message quotes the line
+    /// and the value, so an address in it, such as a calendar's, is cut short.
+    fn syntax(path: &Path, error: impl fmt::Display) -> Self {
+        Self::Syntax {
+            path: path.to_owned(),
+            message: http::hosts_only(error.to_string().trim_end()),
+        }
+    }
+}
+
 struct Problems<'a>(&'a [String]);
 
 impl fmt::Display for Problems<'_> {
@@ -329,10 +341,7 @@ impl Profile {
 
     /// Parses and validates Profile text; `path` only labels errors.
     pub fn from_toml(text: &str, path: &Path) -> Result<Self, ProfileError> {
-        let file: ProfileFile = toml::from_str(text).map_err(|e| ProfileError::Syntax {
-            path: path.to_owned(),
-            message: e.to_string().trim_end().to_owned(),
-        })?;
+        let file: ProfileFile = toml::from_str(text).map_err(|e| ProfileError::syntax(path, e))?;
         let mut problems = Vec::new();
 
         let city = file.home.city.trim().to_owned();
@@ -459,7 +468,8 @@ impl Profile {
         for url in &sources.ics {
             if !(url.starts_with("https://") || url.starts_with("http://")) {
                 problems.push(format!(
-                    "sources.ics: {url:?} is not a link; give the calendar's https:// address"
+                    "sources.ics: {:?} is not a link; give the calendar's https:// address",
+                    http::host(url)
                 ));
             }
         }

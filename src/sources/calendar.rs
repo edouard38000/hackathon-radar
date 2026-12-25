@@ -35,7 +35,12 @@ impl<H: HttpGet> Source for IcsCalendar<H> {
     }
 
     fn fetch(&self) -> anyhow::Result<Vec<Candidate>> {
-        Ok(parse(NAME, &self.http.get_text(&self.url)?))
+        let text = self.http.get_text(&self.url).map_err(|error| {
+            // Only the cause: around it, the error names the whole address,
+            // and a Run's warnings end up in a log.
+            anyhow::Error::msg(http::hosts_only(&error.root_cause().to_string()))
+        })?;
+        Ok(parse(NAME, &text))
     }
 }
 

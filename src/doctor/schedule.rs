@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{Check, FindProgram, Section, error_line};
-use crate::scheduler::{self, CommandRunner, InstalledRun, Platform};
+use crate::scheduler::{self, CommandRunner, InstalledRun, Platform, launchd};
 
 const S: Section = Section::Schedule;
 
@@ -103,6 +103,19 @@ pub(super) fn check(cx: Context<'_>, checks: &mut Vec<Check>) -> Option<bool> {
         )),
     }
 
+    if let Platform::Launchd { agents_dir, .. } = platform
+        && status.installed
+        && !launchd::catch_up_plist_path(agents_dir).exists()
+    {
+        checks.push(Check::warn(
+            S,
+            "schedule.catch-up",
+            "Missed Runs",
+            "An older version installed this schedule, so a Run missed while this Mac was off \
+             isn't made up when you log in.",
+            "Run `hackathon-radar schedule install` again to add that.",
+        ));
+    }
     if let Platform::Systemd { .. } = platform {
         checks.push(linger(cx.runner, cx.env));
     }
@@ -138,8 +151,8 @@ fn installed(run: &InstalledRun, cx: &Context<'_>, checks: &mut Vec<Check>) {
             format!(
                 "Scheduled Runs start {binary}, a Cargo build output that `cargo clean` removes."
             ),
-            "Install the binary (`cargo install --path .`) and run `hackathon-radar schedule \
-             install` from it.",
+            "Install the binary (`cargo install hackathon-radar --locked`, or a release archive) \
+             and run `hackathon-radar schedule install` from it.",
         )
     } else {
         Check::pass(

@@ -169,10 +169,10 @@ fn a_calendar_that_cannot_be_read_is_named_without_its_address() {
     let [failure] = &outcome.failed_sources[..] else {
         panic!("expected one failed Source: {outcome:?}");
     };
-    assert_eq!(failure.source, format!("your calendar on {host}"));
-    assert!(failure.error.contains("refused"), "{}", failure.error);
     let said = format!("{outcome:?}\n{:?}", harness.store.runs().unwrap());
     assert!(!said.contains("SECRET"), "{said}");
+    assert_eq!(failure.source, format!("your calendar on {host}"));
+    assert!(failure.error.contains("refused"), "{}", failure.error);
 }
 
 #[test]

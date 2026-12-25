@@ -11,11 +11,11 @@ cargo build
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
-mdsh --frozen   # the README's generated blocks (cargo install mdsh --locked); not in CI, where tests/readme.rs checks them
-(cd sidecar/photon && npm ci && npm test)   # only for changes to the Photon sidecar
+(cd sidecar/photon && npm ci && npm test)
+mdsh --frozen
 ```
 
-CI runs exactly these on macOS and Linux, and a PR must pass them. Tests never touch the network, a real Agent, Photon or your keychain: Sources read saved fixtures from `tests/fixtures/`, and secrets go to a fake keychain. Keep it that way; a test that needs the network belongs in the live test.
+The last two are only for changes to the Photon sidecar and to the README's generated blocks (`cargo install mdsh --locked` installs mdsh). CI runs the `cargo` checks on macOS and Linux and the sidecar's tests on Linux, and a PR must pass them; `tests/readme.rs` checks the generated blocks there. Tests never touch the network, a real Agent, Photon or your keychain: Sources read saved fixtures from `tests/fixtures/`, and secrets go to a fake keychain. Keep it that way; a test that needs the network belongs in the live test.
 
 The live end-to-end test (`tests/live.rs`) is the one exception. It runs the real binary against real Sources, a real `claude` and ntfy.sh, so it is ignored by default and the maintainer runs it before a release. See the README's [Development](README.md#development) section.
 

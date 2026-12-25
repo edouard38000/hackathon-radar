@@ -268,7 +268,7 @@ Add `--offline` to skip the network checks, `--send-test-alert` to send one test
 - `ok` is false exactly when a check has `"status": "fail"`, which is also when the exit code is 1.
 - `counts` counts the checks by status.
 - Each check has a stable `id` (such as `profile`, `secrets.photon-project-secret`, `agent.sign-in`, `alert.ntfy.server`, `schedule.path`, `source.devpost`, `last-run.age`), its `section` (`profile`, `secrets`, `agent`, `alert-channel`, `schedule`, `sources`, `last-run`), a `name` for people, its `status` (`pass`, `warn`, `fail` or `skip`), a one-line `reason`, a one-line `fix` or `null`, and `details`: more lines when one isn't enough, such as each problem in the Profile.
-- Checks appear in the order above; which ones appear depends on the Profile (a Photon check only for Photon, a `schedule.linger` check only on Linux), and when the Profile doesn't load, the Agent, Alert channel and Sources sections are one `skip` each.
+- Checks appear in the order above; which ones appear depends on the Profile (a Photon check only for Photon, a `schedule.linger` check only on Linux, a `schedule.catch-up` warning only on a Mac whose schedule an older version installed), and when the Profile doesn't load, the Agent, Alert channel and Sources sections are one `skip` each.
 
 Limits: the Keychain check reads as this binary, so if the schedule starts a different binary (`schedule.binary` says so), a prompt that binary would meet isn't seen. The private URLs of your own calendars stay out of the output; only their host is shown.
 
