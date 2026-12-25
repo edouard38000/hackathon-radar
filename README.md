@@ -219,7 +219,7 @@ See which Hackathons Fit you before you set anything up. With [the binary instal
 
 ```sh
 dir=$(mktemp -d)
-hackathon-radar init --yes --home-city Brussels --profile "$dir/profile.toml"
+hackathon-radar init --yes --home-city "Brussels" --profile "$dir/profile.toml"
 hackathon-radar run --dry-run --profile "$dir/profile.toml" --db "$dir/hackathons.sqlite"
 ```
 

@@ -109,7 +109,7 @@ Coding agents (and scripts) drive `init` with flags: each one answers its questi
 
 ```sh
 printf '%s\n' "$SERPAPI_KEY" | hackathon-radar init --yes \
-  --home-city Brussels --countries "Belgium, France, Schengen" \
+  --home-city "Brussels" --countries "Belgium, France, Schengen" \
   --flight-budget 200 --themes "AI agents, climate" \
   --agent claude-code --serpapi-key-stdin \
   --alert-channel ntfy --ntfy-topic hackathon-radar-k3f9q2m8x1zt
